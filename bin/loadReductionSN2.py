@@ -26,13 +26,14 @@
 import sys
 import socket
 import numpy as np
+from astropy.io import ascii
 
 from sqlalchemy import *
 '''
 try:
     from hooloovookit.numpy_adaptors import *
 except:
-    print "Problem loading hooloovookit, did you 'setup' the product?"
+    print("Problem loading hooloovookit, did you 'setup' the product?"
     sys.exit(0)
 '''
 
@@ -44,17 +45,17 @@ if socket.getfqdn("sdss-gateway").endswith("lco.cl"):
 else:
     from sdss.internal.database.connections.APODatabaseAdminLocalConnection import db
 
-print "Importing PlateDB Model Classes..."
+print("Importing PlateDB Model Classes...")
 from sdss.internal.database.apo.platedb.ModelClasses import *
 
-print "Importing ApogeeQLDB Model Classes..."
+print("Importing ApogeeQLDB Model Classes...")
 from sdss.internal.database.apo.apogeeqldb.ModelClasses import *
-print "\n"
+print("\n")
 
 try:
     from sdss.apogee.addExposure import addExposure
 except:
-    print "Problem loading addExposure, did you 'setup' the product?"
+    print("Problem loading addExposure, did you 'setup' the product?")
     sys.exit(0)
 
 #Loading Function
@@ -63,42 +64,41 @@ def loadSNObjects():
 
     #Directory where file will reside
     dir = "./"
-    print "!!! Directory specified is ", dir
-    print "!!! Hardcode a different directory if this is incorrect."
-    print "\n"
+    print("!!! Directory specified is " + dir)
+    print("!!! Hardcode a different directory if this is incorrect.")
+    print("\n")
 
     #User input of text file name
     file_name = raw_input("Input the txt filename that you would like to load into the db: (Ex. reduction_sn.dat)   \n")
 
     #Open the text file
-    infile = dir+file_name
+    infile = dir + file_name
 
     try:
-        sn_file = open(infile, "r")
-        print "Reading ", infile
+        sn_file = ascii.read(infile)
+        print("Reading ", infile)
     except:
-        print "File ", infile, "does not exist, try again..."
+        print("File ", infile, "does not exist, try again...")
         session.rollback()
         session.close()
         engine.dispose()
         sys.exit(0)
 
     #Read the file line by line and add the S/N values if they don't exist. Overwrite them if they do exist
-    for line_num, line in enumerate(sn_file):
-        line_vals = line.strip("\n").split("\t")
-        exposureNo = int(line_vals[0])
-        signalToNoise = float(line_vals[1])
-        signalSource = line_vals[2]
-        fscanId = int(line_vals[3])
-        fscanMjd = int(line_vals[4])
-        plateId = int(line_vals[5])
-        mjd = int(line_vals[6])
-        startTime = float(line_vals[7])
-        expTime = float(line_vals[8])
-        expFlavor = line_vals[9]
+    for i in range(len(sn_file)):
+        exposureNo = sn_file['col1'][i]
+        signalToNoise = sn_file['col2'][i]
+        signalSource = ''
+        fscanId = sn_file['col3'][i]
+        fscanMjd = sn_file['col4'][i]
+        plateId = sn_file['col5'][i]
+        mjd = sn_file['col6'][i]
+        startTime = sn_file['col7'][i]
+        expTime = sn_file['col8'][i]
+        expFlavor = sn_file['col9'][i]
         
 
-        print "------------------------------------------------------------"
+        print("------------------------------------------------------------")
 
         #Check if this exposure already exists in the Exposure table
 
@@ -107,8 +107,8 @@ def loadSNObjects():
 
         except sqlalchemy.orm.exc.NoResultFound:
             #Exposure does not exist in Exposure table
-            print "EXPOSURE # ", exposureNo, " NOT FOUND... CREATING"
-            print "-------------------------------------------------"
+            print("EXPOSURE # ", exposureNo, " NOT FOUND... CREATING")
+            print("-------------------------------------------------")
 
             #Create new exposure object
             #currently hard-coded for APOGEE-2, but might need changing if this code 
@@ -118,25 +118,25 @@ def loadSNObjects():
                 exp_pk = addExposure(session, fscanId, fscanMjd, plateId, mjd, exposureNo, surveyLabel, startTime, expTime, expFlavor, 'loadReductionSN')
                 exposure_dbo = session.query(Exposure).filter(Exposure.pk==exp_pk).one()
             except RuntimeError as e:
-                print "ERROR: Failed in call addExposure for exposureNo: ",exposureNo
-                print e
+                print("ERROR: Failed in call addExposure for exposureNo: ",exposureNo)
+                print(e)
 
-            print "EXPOSURE # ", exposureNo
-            print "----------------------"
+            print("EXPOSURE # ", exposureNo)
+            print("----------------------")
 
        #Query for the reduction database object
         try:
             reduction_dbo = session.query(Reduction).join(Exposure).filter(Exposure.pk==exposure_dbo.pk).one()
-            print "REDUCTION SN FOR EXPOSURE ", exposureNo, "FOUND, UPDATING VALUES"
+            print("REDUCTION SN FOR EXPOSURE ", exposureNo, "FOUND, UPDATING VALUES")
 
             reduction_dbo.snr = signalToNoise
             reduction_dbo.snr_source = signalSource
 
-            print exposureNo, signalToNoise, signalSource
+            print(exposureNo, signalToNoise, signalSource)
 
         #Reduction DBO does not exist, create a new one
         except sqlalchemy.orm.exc.NoResultFound:
-            print "REDUCTION SN FOR EXPOSURE ", exposureNo, "NOT FOUND, ADDING TO DB"
+            print("REDUCTION SN FOR EXPOSURE ", exposureNo, "NOT FOUND, ADDING TO DB")
             
             reduction_dbo = Reduction()
             session.add(reduction_dbo)
@@ -145,7 +145,7 @@ def loadSNObjects():
             reduction_dbo.snr =signalToNoise
             reduction_dbo.snr_source = signalSource
 
-            print exposureNo, signalToNoise, signalSource
+            print(exposureNo, signalToNoise, signalSource)
             
 
 #-----------------------
@@ -163,10 +163,10 @@ loadSNObjects()
 
 submit_check = raw_input("Does the information look correct and can it be commited to the DB? [y/n]: ")
 if "y" in submit_check.lower():
-    print "Okay, sending to DB..."
+    print("Okay, sending to DB...")
     session.commit()
 else:
-    print "Okay, not sending to DB, rolling back session..."
+    print("Okay, not sending to DB, rolling back session...")
     session.rollback()
 
 session.close()

@@ -1,0 +1,46 @@
+if (type == exact) {
+   #   setupRequired(idlsql          -j trunk)
+   #   setupOptional(idl             -j 7.1)
+   #   setupRequired(apogeereduce    -j v3_12)
+   #   setupRequired(idlspec2d       -j v5_7_7)
+   #   setupOptional(elodie          -j v1_3)
+   #   setupOptional(spinspect       -j trunk)
+   #   setupOptional(specflat        -j v1_20)
+   #   setupOptional(speclog         -j trunk)
+   if (type == exact) {
+      setupOptional(platelist       -j trunk)
+      setupOptional(sdss_python_module -j trunk)
+      setupOptional(sdss_access     -j 0.2.2)
+      setupRequired(sdss4tools      -j 0.2.7)
+      setupOptional(tree            -j trunk)
+      setupOptional(sqlalchemy      -j 0.9.7)
+      setupOptional(psycopg2        -j 2.5.3)
+      setupOptional(Totoro          -j git)
+      setupOptional(dust            -j v0_1)
+   } else {
+      setupOptional(platelist -j trunk)
+      setupOptional(sdss_python_module -j v1_3_1)
+      setupOptional(sqlalchemy -j 0.9.7)
+      setupOptional(psycopg2 -j 2.5.3)
+      #   setupRequired(idlutils        -j v5_5_17)
+      #   setupOptional(dust            -j v0_1)
+      #   setupOptional(photolog        -j trunk)
+      #   setupRequired(cfitsio         -j trunk)
+   }
+}
+#   setupRequired(idlsql trunk [>= trunk])
+#   setupRequired(apogeereduce v3_12 [>= v3_12])
+
+# Set paths for executables and IDL
+#}
+envPrepend(PATH, ${PRODUCT_DIR}/bin)
+#envPrepend(IDL_PATH, +${PRODUCT_DIR}/pro)
+#envSet(IDL_STARTUP, '')
+# envSet(IDL_STARTUP, ${PRODUCT_DIR}/pro/ap_idl_startup.pro)
+
+# Set the paths to where the data is coming for / going to
+#envSet(APQLDATA_DIR, /data-ql/data/)
+#envSet(APQLSPECTRO_DIR, /data-ql/spectro/current/)
+#envSet(APQLARCHIVE_DIR, /data/apogee/archive/)
+#envSet(APQLQUICKRED_DIR, /data/apogee/quickred/)
+

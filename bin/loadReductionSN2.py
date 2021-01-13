@@ -21,7 +21,7 @@
     python loadReductionSN.py
 """
 
-#import statements
+# Import statements
 #----------------
 import sys
 import socket
@@ -58,20 +58,20 @@ except:
     print("Problem loading addExposure, did you 'setup' the product?")
     sys.exit(0)
 
-#Loading Function
+# Loading Function
 #----------------
 def loadSNObjects():
 
-    #Directory where file will reside
+    # Directory where file will reside
     dir = "./"
     print("!!! Directory specified is " + dir)
     print("!!! Hardcode a different directory if this is incorrect.")
     print("\n")
 
-    #User input of text file name
+    # User input of text file name
     file_name = raw_input("Input the txt filename that you would like to load into the db: (Ex. reduction_sn.dat)   \n")
 
-    #Open the text file
+    # Open the text file
     infile = dir + file_name
 
     try:
@@ -84,7 +84,7 @@ def loadSNObjects():
         engine.dispose()
         sys.exit(0)
 
-    #Read the file line by line and add the S/N values if they don't exist. Overwrite them if they do exist
+    # Read the file line by line and add the S/N values if they don't exist. Overwrite them if they do exist
     for i in range(len(sn_file)):
         exposureNo = sn_file['col1'][i]
         signalToNoise = sn_file['col2'][i]
@@ -100,34 +100,33 @@ def loadSNObjects():
 
         print("------------------------------------------------------------")
 
-        #Check if this exposure already exists in the Exposure table
+        # Check if this exposure already exists in the Exposure table
 
         try:
-            exposure_dbo = session.query(Exposure).filter(Exposure.exposure_no==exposureNo).one()
+            exposure_dbo = session.query(Exposure).filter(Exposure.exposure_no == exposureNo).one()
 
         except sqlalchemy.orm.exc.NoResultFound:
-            #Exposure does not exist in Exposure table
+            # Exposure does not exist in Exposure table
             print("EXPOSURE # ", exposureNo, " NOT FOUND... CREATING")
             print("-------------------------------------------------")
 
-            #Create new exposure object
-            #currently hard-coded for APOGEE-2, but might need changing if this code 
-            #is to be more generic
+            # Create new exposure object
+            # currently hard-coded for APOGEE-2, but might need changing if this code 
+            # is to be more generic
             surveyLabel='APOGEE-2' 
             try:
                 exp_pk = addExposure(session, fscanId, fscanMjd, plateId, mjd, exposureNo, surveyLabel, startTime, expTime, expFlavor, 'loadReductionSN')
-                exposure_dbo = session.query(Exposure).filter(Exposure.pk==exp_pk).one()
+                exposure_dbo = session.query(Exposure).filter(Exposure.pk == exp_pk).one()
             except RuntimeError as e:
-                print("ERROR: Failed in call addExposure for exposureNo: ",exposureNo)
+                print("ERROR: Failed in call addExposure for exposureNo: ", exposureNo)
                 print(e)
 
             print("EXPOSURE # ", exposureNo)
             print("----------------------")
 
-       #Query for the reduction database object
-        if exposureNo == 36360012: import pdb; pdb.set_trace()
+        # Query for the reduction database object
         try:
-            reduction_dbo = session.query(Reduction).join(Exposure).filter(Exposure.pk==exposure_dbo.pk).one()
+            reduction_dbo = session.query(Reduction).join(Exposure).filter(Exposure.pk == exposure_dbo.pk).one()
             print("REDUCTION SN FOR EXPOSURE ", exposureNo, "FOUND, UPDATING VALUES")
 
             reduction_dbo.snr = signalToNoise
@@ -135,7 +134,7 @@ def loadSNObjects():
 
             print(exposureNo, signalToNoise, signalSource)
 
-        #Reduction DBO does not exist, create a new one
+        # Reduction DBO does not exist, create a new one
         except sqlalchemy.orm.exc.NoResultFound:
             print("REDUCTION SN FOR EXPOSURE ", exposureNo, "NOT FOUND, ADDING TO DB")
             
@@ -152,7 +151,7 @@ def loadSNObjects():
 #-----------------------
 # Where the Work is done
 #-----------------------
-#Define and begin the session
+# Define and begin the session
 session = db.Session()
 engine = db.engine
 
@@ -160,7 +159,7 @@ if session.autocommit: session.begin(subtransactions=True)
 
 loadSNObjects()
 
-#Commit dispose and Close
+# Commit dispose and Close
 
 submit_check = raw_input("Does the information look correct and can it be commited to the DB? [y/n]: ")
 if "y" in submit_check.lower():

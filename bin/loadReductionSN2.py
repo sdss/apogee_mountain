@@ -125,6 +125,7 @@ def loadSNObjects():
             print("----------------------")
 
        #Query for the reduction database object
+        import pdb; pdb.set_trace()
         try:
             reduction_dbo = session.query(Reduction).join(Exposure).filter(Exposure.pk==exposure_dbo.pk).one()
             print("REDUCTION SN FOR EXPOSURE ", exposureNo, "FOUND, UPDATING VALUES")

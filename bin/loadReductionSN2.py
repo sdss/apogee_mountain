@@ -88,7 +88,7 @@ def loadSNObjects():
     for i in range(len(sn_file)):
         exposureNo = sn_file['col1'][i]
         signalToNoise = sn_file['col2'][i]
-        signalSource = ''
+        signalSource = ' '
         fscanId = sn_file['col3'][i]
         fscanMjd = sn_file['col4'][i]
         plateId = sn_file['col5'][i]
@@ -125,7 +125,7 @@ def loadSNObjects():
             print("----------------------")
 
        #Query for the reduction database object
-        import pdb; pdb.set_trace()
+        if exposureNo == 36360012: import pdb; pdb.set_trace()
         try:
             reduction_dbo = session.query(Reduction).join(Exposure).filter(Exposure.pk==exposure_dbo.pk).one()
             print("REDUCTION SN FOR EXPOSURE ", exposureNo, "FOUND, UPDATING VALUES")

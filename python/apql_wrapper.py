@@ -47,6 +47,7 @@ def do_getconfig(cmd, configid):
 def do_quicklook(cmd, readid):
     """ Run APOGEE quicklook on a new read."""
     # run apquick.py
+    # stuff information into the database
     pass
 
 def do_bundle(cmd, expid):

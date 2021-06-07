@@ -72,7 +72,7 @@ def do_bundle(cmd, expid):
 #...
 
 
-class ApogeeQL(object):
+class ApogeeQuicklookCB(object):
 
     def __init__(self):
         self.cmd = myGlobals.actorState.actor.bcast

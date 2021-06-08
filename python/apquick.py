@@ -31,7 +31,7 @@ import warnings
 from astropy.io import fits
 from astropy.table import Table, Column
 from glob import glob
-from apogee.utils import yanny, apload
+from apogee_drp.utils import yanny, apload
 from sdss_access.path import path
 
 # Ignore these warnings, it's a bug

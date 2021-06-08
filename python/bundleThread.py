@@ -11,7 +11,7 @@ import sopActor
 import sopActor.myGlobals as myGlobals
 from opscore.utility.qstr import qstr
 from sopActor import Msg, tback
-
+import apqbundle
 
 def twistedSleep(secs):
     d = defer.deferred()
@@ -44,18 +44,17 @@ def do_getconfig(cmd, configid):
 
 #...
 
-def do_quicklook(cmd, readid):
-    """ Run APOGEE quicklook on a new read."""
-    # run apquick.py
-    # stuff information into the database
-    pass
 
-def do_bundle(cmd, expid):
+def do_bundle(cmd, framenum):
     """ Bundle a new exposure."""
     # run apbundle.py on this exposure
     # start it in a "no wait" job
-    pass
-
+    try:
+        apqbundle.apbundle(framenum,indir=None,outdir=None,compress=False,clobber=True,outfiles=None)
+        return True
+    except:
+        print('do_bundle exception')
+        return False
 
 #def do_dither(cmd, actorState, dither):
 #    """Move the APOGEE dither position."""
@@ -72,7 +71,7 @@ def do_bundle(cmd, expid):
 #...
 
 
-class ApogeeQuicklookCB(object):
+class ApogeeBundleCB(object):
 
     def __init__(self):
         self.cmd = myGlobals.actorState.actor.bcast
@@ -172,16 +171,6 @@ def main(actor, queues):
                     msg.cmd.inform(
                         "text=\"Exiting thread %s\"" % (threading.current_thread().name))
                 return
-            
-            elif msg.type == Msg.CONFIG:
-                cmdVar = do_getconfig(msg.cmd,msg.configid)
-                checkFailure(msg.cmd, msg.replyQueue, cmdVar,
-                             'Failed to get configuration information for %s.' % (msg.configid))
-            
-            elif msg.type == Msg.QUICKLOOK:
-                cmdVar = do_quicklook(msg.cmd,msg.readid)
-                checkFailure(msg.cmd, msg.replyQueue, cmdVar,
-                             'Failed to run quicklook on read %s.' % (msg.readid))
 
             elif msg.type == Msg.BUNDLE:
                 cmdVar = do_bundle(msg.cmd,msg.expid)

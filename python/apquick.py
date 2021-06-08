@@ -22,7 +22,7 @@ Here are the main steps:
 
 from __future__ import print_function
 
-__authors__ = 'David Nidever <dnidever@noao.edu>'
+__authors__ = 'David Nidever <dnidever@montana.edu>'
 __version__ = '20180922'  # yyyymmdd                                                                                                                           
 
 import os

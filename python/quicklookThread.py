@@ -1,58 +1,41 @@
-# Much of this code copied from
-# https://github.com/sdss/sopActor/blob/main/python/sopActor/apogeeThread.py
+
+from __future__ import print_function
+
+__authors__ = 'David Nidever <dnidever@montana.edu>'
+__version__ = '20210608'  # yyyymmdd
 
 
+import os
+import traceback
 import Queue
 import threading
-
-from twisted.internet import defer, reactor
-
-import sopActor
-import sopActor.myGlobals as myGlobals
-from opscore.utility.qstr import qstr
-from sopActor import Msg, tback
 from . import apquick
 
-
-def twistedSleep(secs):
-    d = defer.deferred()
-    reactor.callLater(secs, d.callback, None)
-    return d
-
-
-def checkFailure(cmd, replyQueue, cmdVar, failmsg, finish=True):
-    """
-    Test whether cmdVar has failed, and if so issue failmsg as a 'warn' level text.
-    Returns True if cmdVar failed, False if not.
-    Send a success=True REPLY, if finish is True and we cmdVar didn't fail.
-    Always send success=False if it did fail.
-    """
-    if cmdVar.didFail:
-        cmd.error('text=%s' % qstr(failmsg))
-        replyQueue.put(Msg.REPLY, cmd=cmd, success=False)
-        return True
-    else:
-        if finish:
-            replyQueue.put(Msg.REPLY, cmd=cmd, success=True)
-        return False
 
 def getmjd(frame) :
     """ Get chracter MJD from frame number """
     num = (int(frame) - int(frame)%10000 ) / 10000
     return int(num)+55562
-    
 
-#...
 
 def writedb(cat,coefstr):
     """ Write quicklook information to the database."""
-    pass
 
+    # Write information to quicklook
+    print('writing to quicklook table')
+    
+    # If it's the last read of the exposure, then write
+    # to quickred and camera_frame
+    if lastread:
+        print('writing to quickred and camera_frame tables')
+
+    # use sdssdb package, check peewee part
+    
+        
 def do_getconfig(cmd, configid):
     """ Grab new configuration targeting information."""
     pass
 
-#...
 
 def do_quicklook(cmd, framenum, lastread, hfid=12.2):
     """ Run APOGEE quicklook on a new read."""
@@ -87,6 +70,12 @@ def do_quicklook(cmd, framenum, lastread, hfid=12.2):
 
         # Write to file
         mjd = getmjd(framenum)
+        if os.environ.get('APQL_DIR') is not None:
+            outdir = os.environ['APQL_DIR']
+        else:
+            outdir = '/data/apogee/quickred/'
+        if outdir.endswith('/') is False: outdir+='/'
+        outdir += str(mjd)   # add MJD
         outfile = outdir + ('apq-%8d_%03d.fits' % (int(framenum),int(lastread)))        
         if lastread is None:
             outfile = ('apq-%8d.fits' % int(framenum))
@@ -101,111 +90,50 @@ def do_quicklook(cmd, framenum, lastread, hfid=12.2):
         
     except:
         print('do_quicklook exception')
-        return False
+        traceback.print_exc()
+        return -99
 
 
-#...
 
-
-class ApogeeQuicklookCB(object):
-
-    def __init__(self):
-        self.cmd = myGlobals.actorState.actor.bcast
-        self.reset()
-        myGlobals.actorState.models['apogee'].keyVarDict['utrReadState'].addCallback(
-            self.listenToReads, callNow=True)
-
-    def shutdown(self):
-        # Setting doRaise=False since we don't care if the callback function
-        # has ceased to exist when the thread exits (which is the only time this is called).
-        myGlobals.actorState.models['apogee'].keyVarDict['utrReadState'].removeCallback(
-            self.listenToReads, doRaise=False)
-
-    def listenToReads(self, key):
-        try:
-            state = key[1]
-            n = key[2]
-        except:
-            state = 'gack'
-            n = 42
-
-        if not self.cmd.isAlive():
-            self.cmd = myGlobals.actorState.actor.bcast
-        self.cmd.diag('text="utrReadState=%s,%s count=%s trigger=%s"' % (state, n, self.count,
-                                                                         self.triggerCount))
-
-        if self.triggerCount < 0:
-            return
-        if str(state) != 'Reading':
-            return
-
-        self.count += 1
-
-        try:
-            #if not self.cmd.isAlive():
-            #    self.cmd = myGlobals.actorState.actor.bcast
-            self.cmd.diag('text="utrReadState2=%s,%s count=%s trigger=%s"' % (state, n, self.count,
-                                                                              self.triggerCount))
-
-            if self.count == self.triggerCount:
-                self.reset()
-                # time.sleep(1)
-                self.cb()
-        except Exception, e:
-            self.cmd.warn('text="failed to call callback: %s"' % (e))
-            tback('cb', e)
-
-    def reset(self):
-        self.count = 0
-        self.triggerCount = -1
-
-    def waitForNthRead(self, cmd, n, q, cb=None):
-        self.reset()
-        self.cmd = cmd
-        self.triggerCount = n
-        self.q = q
-
-        self.cb = cb if cb else self.flashLamps
-
-
-def main(actor, queues):
+def main(in_queue,reply_queue):
     """Main loop for APOGEE Quicklook thread"""
 
-    threadName = 'apogeeQuicklook'
-    actorState = myGlobals.actorState
-    timeout = actorState.timeout
-
-    # Set up readout callback object:
+    threadName = 'Quicklook'
 
     while True:
         try:
-            msg = actorState.queues[sopActor.APOGEE].get(timeout=timeout)
+            args = in_queue.get(block=True)
+            if type(args) is tuple:
+                msg = args[0]
+            else:
+                msg = args
 
-            if msg.type == Msg.EXIT:
-                if msg.cmd:
-                    msg.cmd.inform(
-                        "text=\"Exiting thread %s\"" % (threading.current_thread().name))
+            if msg == 'PING':
+                # Respond
+                reply_queue.put('PONG')
+                
+            elif msg == 'EXIT':
+                print('Exiting thread %s' % threadName)
+                reply_queue.put('Exiting thread %s' % threadName)
                 return
             
-            elif msg.type == Msg.CONFIG:
-                cmdVar = do_getconfig(msg.cmd,msg.configid)
-                checkFailure(msg.cmd, msg.replyQueue, cmdVar,
-                             'Failed to get configuration information for %s.' % (msg.configid))
-            
-            elif msg.type == Msg.QUICKLOOK:
-                cmdVar = do_quicklook(msg.cmd,msg.readid)
-                checkFailure(msg.cmd, msg.replyQueue, cmdVar,
-                             'Failed to run quicklook on read %s.' % (msg.readid))
+            elif msg == 'CONFIG':
+                success = do_getconfig(args)
+                #checkFailure(msg.cmd, msg.replyQueue, cmdVar,
+                #             'Failed to get configuration information for %s.' % (msg.configid))
 
-            elif msg.type == Msg.STATUS:
-                msg.cmd.inform('text="%s thread"' % threadName)
-                msg.replyQueue.put(Msg.REPLY, cmd=msg.cmd, success=True)
+            elif msg == 'DITHERPOSITION':
+                pass
+                
+            elif msg == 'UTR':
+                snr = do_quicklook(args)
+                # Send SNR back to apogeeql
+                reply_queue.put(('SNR',snr))
+
+            elif msg == 'STATUS':
+                reply_queue.put('%s is alive' % threadName)
             else:
-                raise ValueError, ('Unknown message type %s' % msg.type)
-
-
-#-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
-        except Queue.Empty:
-            actor.bcast.diag('text="%s alive"' % threadName)
-        except Exception as e:
-            sopActor.handle_bad_exception(actor, e, threadName, msg)
+                raise ValueError('Unknown message type %s' % msg)
+        except:
+            print('quicklookThread.main exception')
+            traceback.print_exc()

@@ -11,7 +11,8 @@ import sopActor
 import sopActor.myGlobals as myGlobals
 from opscore.utility.qstr import qstr
 from sopActor import Msg, tback
-import apqbundle
+from . import apquick
+
 
 def twistedSleep(secs):
     d = defer.deferred()
@@ -35,8 +36,17 @@ def checkFailure(cmd, replyQueue, cmdVar, failmsg, finish=True):
             replyQueue.put(Msg.REPLY, cmd=cmd, success=True)
         return False
 
+def getmjd(frame) :
+    """ Get chracter MJD from frame number """
+    num = (int(frame) - int(frame)%10000 ) / 10000
+    return int(num)+55562
+    
 
 #...
+
+def writedb(cat,coefstr):
+    """ Write quicklook information to the database."""
+    pass
 
 def do_getconfig(cmd, configid):
     """ Grab new configuration targeting information."""
@@ -44,34 +54,60 @@ def do_getconfig(cmd, configid):
 
 #...
 
+def do_quicklook(cmd, framenum, lastread, hfid=12.2):
+    """ Run APOGEE quicklook on a new read."""
+    # run apquick.py
 
-def do_bundle(cmd, framenum):
-    """ Bundle a new exposure."""
-    # run apbundle.py on this exposure
-    # start it in a "no wait" job
+    # runquick Parameters
+    # framenum : string
+    #          The APOGEE frame number of the exposure to process.
+    # observatory : string
+    #            The observatory.  Either "apo" or "lco".
+    # lastread : int or string
+    #          The number for the last read to use.
+    # hfid : float, optional
+    #      The fiducial Hmag.  The default is 12.2.
+    #
+    # runquick Returns
+    # frame : Frame object
+    #       The extracted 2D image and noise model.
+    # spec : SpecFrame object
+    #      The extracted spectra and errors with the sky subtracted.
+    # cat : numpy structured array
+    #     The catalog of information on each fiber including the S/N.
+    # coefstr : numpy structured array
+    #        Information on the fit of log(S/N) vs. Hmag and the
+    #        S/N at the fiducial Hmag.
+
+    # "observatory" is needed for sdss_path, but I think this has been changed for certain file types
+    
     try:
-        apqbundle.apbundle(framenum,indir=None,outdir=None,compress=False,clobber=True,outfiles=None)
-        return True
-    except:
-        print('do_bundle exception')
-        return False
+        # Run quicklook
+        frame, spec, cat, coefstr = apquick.runquick(framenum,observatory,lastread,hfid=hfid)
 
-#def do_dither(cmd, actorState, dither):
-#    """Move the APOGEE dither position."""
-#    timeLim = 30.0  # seconds
-#    cmdVar = actorState.actor.cmdr.call(
-#        actor='apogee',
-#        forUserCmd=cmd,
-#        cmdStr=('dither namedpos=%s' % dither),
-#        keyVars=[],
-#        timeLim=timeLim)
-#    return cmdVar
+        # Write to file
+        mjd = getmjd(framenum)
+        outfile = outdir + ('apq-%8d_%03d.fits' % (int(framenum),int(lastread)))        
+        if lastread is None:
+            outfile = ('apq-%8d.fits' % int(framenum))
+        else:
+            outfile = ('apq-%8d_%03d.fits' % (int(framenum),int(lastread)))
+        apquick.writeresults(outfile, frame, spec, cat, coefstr)
+        
+        # Write information to the database
+        writedb(cat,coefstr)
+
+        return True
+        
+    except:
+        print('do_quicklook exception')
+        return False
 
 
 #...
 
 
-class ApogeeBundleCB(object):
+class ApogeeQuicklookCB(object):
 
     def __init__(self):
         self.cmd = myGlobals.actorState.actor.bcast
@@ -131,27 +167,6 @@ class ApogeeBundleCB(object):
 
         self.cb = cb if cb else self.flashLamps
 
-    #def turnOffLamps(self):
-    #    self.cmd.diag('text="calling ff_lamp.off"')
-    #    replyQueue = sopActor.Queue('apogeeFlasher')
-    #    myGlobals.actorState.queues[sopActor.FF_LAMP].put(
-    #        Msg.LAMP_ON, cmd=self.cmd, on=False, replyQueue=replyQueue)
-    #    self.cmd.diag('text="called ff_lamp.off"')
-
-    #def flashLamps(self):
-    #    time2flash = 4.0  # seconds
-    #
-    #    replyQueue = sopActor.Queue('apogeeFlasher')
-    #    self.cmd.diag('text="calling ff_lamp.on"')
-    #    # NOTE: calling with noWait, so we don't wait for the mcp to respond.
-    #    # This prevents the problem where one lamp doesn't turn on within 4 seconds.
-    #    myGlobals.actorState.queues[sopActor.FF_LAMP].put(
-    #        Msg.LAMP_ON, cmd=self.cmd, on=True, replyQueue=replyQueue, noWait=True)
-    #
-    #    self.cmd.diag('text="called ff_lamp.on"')
-    #    self.cmd.diag('text="pausing..."')
-    #    reactor.callLater(time2flash, self.turnOffLamps)
-
 
 def main(actor, queues):
     """Main loop for APOGEE Quicklook thread"""
@@ -171,11 +186,16 @@ def main(actor, queues):
                     msg.cmd.inform(
                         "text=\"Exiting thread %s\"" % (threading.current_thread().name))
                 return
-
-            elif msg.type == Msg.BUNDLE:
-                cmdVar = do_bundle(msg.cmd,msg.expid)
+            
+            elif msg.type == Msg.CONFIG:
+                cmdVar = do_getconfig(msg.cmd,msg.configid)
                 checkFailure(msg.cmd, msg.replyQueue, cmdVar,
-                             'Failed to bundle exposure %s.' % (msg.expid))
+                             'Failed to get configuration information for %s.' % (msg.configid))
+            
+            elif msg.type == Msg.QUICKLOOK:
+                cmdVar = do_quicklook(msg.cmd,msg.readid)
+                checkFailure(msg.cmd, msg.replyQueue, cmdVar,
+                             'Failed to run quicklook on read %s.' % (msg.readid))
 
             elif msg.type == Msg.STATUS:
                 msg.cmd.inform('text="%s thread"' % threadName)

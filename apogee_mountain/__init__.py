@@ -7,4 +7,4 @@ from sdsstools import get_config, get_logger, get_package_version
 NAME = "apogee_mountain"
 
 # Loads config. config name is the package name.
-config = get_config("apogee_mountain")
+config = get_config(NAME)

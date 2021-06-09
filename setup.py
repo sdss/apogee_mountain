@@ -10,4 +10,4 @@ setup(name='apogee_mountain',
       url='https://github.com/sdss/apogee_mountain',
       packages=find_packages(exclude=["tests"]),
       scripts=['bin/loadReductionSN2.py'],
-      install_requires=['numpy','astropy(>=4.0)','scipy'])
+      install_requires=['numpy','astropy(>=4.0)','scipy','sdssdb','sdsstools(>=0.1.0)'])

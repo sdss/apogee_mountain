@@ -50,6 +50,8 @@ class Frame:
          The header of the FITS file.
     im : numpy array
        The 2D raw image.
+    framenum : int
+       APOGEE 8-digit frame number.
     num : int
        The read number of the image.
 
@@ -59,10 +61,11 @@ class Frame:
 
     """
 
-    def __init__(self,imfile,head,im,num):
+    def __init__(self,imfile,head,im,framenum,num):
         self.file = imfile
         self.head = head
         self.im = im
+        self.framenum = framenum
         self.num = num
 
 
@@ -80,10 +83,11 @@ class SpecFrame:
 
     """
 
-    def __init__(self,flux,err,head):
+    def __init__(self,flux,err,head,framenum):
         self.flux = flux
         self.err = err
         self.head = head
+        self.framenum = framenum
 
 
 # Load the frames
@@ -95,7 +99,7 @@ def loadframes(rawdir,framenum,nfowler=2,chip=2,lastread=None):
     
     Parameters
     ----------
-    rawdis : str
+    rawdir : str
            Directory for the apRaw files.
     framenum : str
           The 8 digit APOGEE frame number.
@@ -170,7 +174,7 @@ def loadframes(rawdir,framenum,nfowler=2,chip=2,lastread=None):
         im,head = fits.getdata(imfile,header=True)
         if chip is not None:
             im = im[:,(chip-1)*2048:chip*2048]
-        frame = Frame(imfile,head,im,num)
+        frame = Frame(imfile,head,im,framenum,num)
         bframes.append(frame)
     # Load the ending set of frames
     eframes= []
@@ -180,7 +184,7 @@ def loadframes(rawdir,framenum,nfowler=2,chip=2,lastread=None):
         im,head = fits.getdata(imfile,header=True)
         if chip is not None:
             im = im[:,(chip-1)*2048:chip*2048]
-        frame = Frame(imfile,head,im,num)
+        frame = Frame(imfile,head,im,framenum,num)
         eframes.append(frame)
     # Return the lists
     return bframes,eframes,nfiles
@@ -377,7 +381,7 @@ def boxextract(frame,tracestr,fibers=None,xlo=0,xhi=None):
         #  add in quadrature
         oerr[i,:] = np.sqrt( np.sum( (err[xlo:xhi+1,ylo:yhi+1]**2)*mask, axis=1) )
 
-    return SpecFrame(oflux,oerr,frame.head)
+    return SpecFrame(oflux,oerr,frame.head,frame.framenum)
 
 
 # Calculate mean sky spectrum
@@ -417,7 +421,7 @@ def skysub(spec,plugmap):
     # Subtract from all fibers
     nspec,ncol = spec.flux.shape
     # Make new object
-    subspec = SpecFrame(spec.flux,spec.err,spec.head)
+    subspec = SpecFrame(spec.flux,spec.err,spec.head,spec.framenum)
     for i in range(nspec): subspec.flux[i,:] -= skyspec
     return subspec
 
@@ -521,7 +525,8 @@ def snrhmag(cat,nreads,nframes,hfid=12.2):
     #  (S/N)^2 should scale with time
     snr_predict = np.sqrt( snr_fid**2*np.float(nframes)/np.float(nreads) )
 
-    dtype = np.dtype([('hmag_fid',np.float),('snr_fid',np.float),('logsnr_hmag_coef',(np.float,2)),('snr_predict',np.float)])
+    dtype = np.dtype([('framenum',int),('read',int),('hmag_fid',np.float),('snr_fid',np.float),
+                      ('logsnr_hmag_coef',(np.float,2)),('snr_predict',np.float)])
     coefstr = np.zeros(1,dtype=dtype)
     coefstr['hmag_fid'] = hfid
     coefstr['snr_fid'] = snr_fid
@@ -621,6 +626,8 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=12.2):
     cat = snrcat(subspec,plugmap)
     # Fit line and get fiducial S/N
     coefstr = snrhmag(cat,nreads,nframes,hfid=hfid)
+    coefstr['framenum'] = framenum
+    coefstr['read'] = nreads
     # Print out the S/N values
     print('S/N (H=%5.2f) = %5.2f (%3d reads)' % (hfid,coefstr['snr_fid'],nreads))
     print('S/N (H=%5.2f) = %5.2f (prediction for %3d reads)' % (hfid,coefstr['snr_predict'],nframes))

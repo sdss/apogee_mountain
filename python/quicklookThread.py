@@ -37,7 +37,7 @@ def do_getconfig(cmd, configid):
     pass
 
 
-def do_quicklook(cmd, framenum, lastread, hfid=12.2):
+def do_quicklook(args):
     """ Run APOGEE quicklook on a new read."""
     # run apquick.py
 
@@ -63,6 +63,11 @@ def do_quicklook(cmd, framenum, lastread, hfid=12.2):
     #        S/N at the fiducial Hmag.
 
     # "observatory" is needed for sdss_path, but I think this has been changed for certain file types
+
+    observatory = 'apo'
+    
+    dum, framenum, lastread = args
+    hfid = 12.2
     
     try:
         # Run quicklook
@@ -70,6 +75,9 @@ def do_quicklook(cmd, framenum, lastread, hfid=12.2):
 
         # Write to file
         mjd = getmjd(framenum)
+        # Get directory from the configuration settings
+        if 
+        
         if os.environ.get('APQL_DIR') is not None:
             outdir = os.environ['APQL_DIR']
         else:
@@ -86,12 +94,12 @@ def do_quicklook(cmd, framenum, lastread, hfid=12.2):
         # Write information to the database
         writedb(cat,coefstr)
 
-        return True
+        return coefstr
         
     except:
         print('do_quicklook exception')
         traceback.print_exc()
-        return -99
+        return None
 
 
 
@@ -100,6 +108,8 @@ def main(in_queue,reply_queue):
 
     threadName = 'Quicklook'
 
+    import pdb; pdb.set_trace()
+    
     while True:
         try:
             args = in_queue.get(block=True)
@@ -126,9 +136,11 @@ def main(in_queue,reply_queue):
                 pass
                 
             elif msg == 'UTR':
-                snr = do_quicklook(args)
+                coefstr = do_quicklook(args)
                 # Send SNR back to apogeeql
-                reply_queue.put(('SNR',snr))
+                if coefstr is not None:
+                    reply_queue.put(('utrData',coefstr['framenum'][0],coefstr['read'][0],
+                                     coefstr['hmag_fid'][0],coefstr['snr_fid'][0]))
 
             elif msg == 'STATUS':
                 reply_queue.put('%s is alive' % threadName)

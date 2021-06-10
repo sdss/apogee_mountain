@@ -1,0 +1,52 @@
+#!/usr/bin/env python
+
+"""APQUICK.PY - APOGEE Quick reduction of on-the-mountain data.
+
+This performs a very quick reduction of an APOGEE exposure to
+give feedback about the S/N.  This program can be run on an exposure
+in progress or on that has already finished because it uses the apRaw
+files (individual reads). 
+
+Here are the main steps:
+1) Use Fowler/CDS to collapse cube to a 2D image using very few reads.
+    This is only done for the green chip.
+2) Construct the noise model assuming we used up-the-ramp as is done
+     by the full pipeline.
+3) Boxcar extract all fibers but only for ~50 columns at the center
+     of the image.
+4) Fit a line to log(S/N) vs. Hmag and use it to find the S/N at the
+     fiducial H magnitude.
+5) Write out the results to a single multi-extension FITS file.
+
+"""
+
+from __future__ import print_function
+
+__authors__ = 'David Nidever <dnidever@montana.edu>'
+__version__ = '20180922'  # yyyymmdd                                                                                                                           
+
+from apogee_mountain import apquick
+
+# Main command-line program
+if __name__ == "__main__":
+    from argparse import ArgumentParser
+    parser = ArgumentParser(description='The APOGEE Quick Reduction/Look software that runs on a single exposure.')
+    parser.add_argument('framenum', nargs='?', help='APOGEE 8-digit frame/exposure number, e.g. 28200054')
+    parser.add_argument('observatory', nargs='?', default='apo', help='Observatory: apo or lco')
+    parser.add_argument('lastread', nargs='?', default=None, help='OPTIONAL. Final read to use')
+    parser.add_argument('--outfile', type=str, default=None, help='Output filename')
+    parser.add_argument('--hfid', type=int, default=12.2, help='Fiducial H-magnitude')
+    args = parser.parse_args()
+
+    # Run everything
+    frame, spec, cat, coefstr = apquick.runquick(args.framenum,args.observatory,args.lastread,hfid=args.hfid)
+
+    # Write to file
+    if args.outfile is None:
+        if args.lastread is None:
+            outfile = ('apq-%8d.fits' % int(args.framenum))
+        else:
+            outfile = ('apq-%8d_%03d.fits' % (int(args.framenum),int(args.lastread)))
+    else:
+        outfile = args.outfile
+    apquick.writeresults(outfile, frame, spec, cat, coefstr)

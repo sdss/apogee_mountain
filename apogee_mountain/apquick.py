@@ -31,13 +31,33 @@ import warnings
 from astropy.io import fits
 from astropy.table import Table, Column
 from glob import glob
-from apogee_drp.utils import yanny, apload
-from sdss_access.path import path
+#from apogee_drp.utils import yanny, apload
+#from sdss_access.path import path
+from . import config   # get loaded config values
+#from . import yanny
+import subprocess
+
+# In the future, use yanny tools from pyDL
+#from pydl.pydlutils.yanny import (is_yanny, read_table_yanny,
+#                                  write_table_yanny)
+from pydl.pydlutils import yanny
+
 
 # Ignore these warnings, it's a bug
 warnings.filterwarnings("ignore", message="numpy.dtype size changed")
 warnings.filterwarnings("ignore", message="numpy.ufunc size changed")
 
+
+def getmjd(frame) :
+    """ Get chracter MJD from frame number """
+    num = (int(frame) - int(frame)%10000 ) / 10000
+    return int(num)+55562
+
+def mad(data):
+    """ Calculate the median absolute deviation."""
+    data_median = np.nanmedian(data)
+    result =  np.nanmedian(np.abs(data - data_median))
+    return result * 1.482602218505602
 
 class Frame:
     """Object class for a single APOGEE read image.
@@ -132,11 +152,11 @@ def loadframes(rawdir,framenum,nfowler=2,chip=2,lastread=None):
     """
 
     # Get the file list
-    files = glob(rawdir+"/apRaw-"+framenum+"-???.fits")
+    files = glob(rawdir+"/apRaw-"+str(framenum)+"-???.fits")
     nfiles = len(files)
     if nfiles==0:
-        print("No files for "+framenum)
-        return None
+        print("No files for "+str(framenum))
+        return None,None,None
     # Sort the files
     files = np.sort(files)
     # Get the read numbers
@@ -414,7 +434,8 @@ def skysub(spec,plugmap):
     pcat = plugmap['PLUGMAPOBJ']
     #ofibs, = np.where( (pcat['fiberId']>=0) & (pcat['holeType']=='OBJECT') & (pcat['spectrographId']==2) &
     #                   ( (pcat['objType']=='STAR') | (pcat['objType']=='HOT_STD') ) )
-    sfibs, = np.where( (pcat['fiberId']>=0) & (pcat['holeType']=='OBJECT') & (pcat['spectrographId']==2) & (pcat['objType']=='SKY') )
+    sfibs, = np.where( (pcat['fiberId']>=0) & (pcat['holeType'].astype(str)=='OBJECT') & 
+                       (pcat['spectrographId']==2) & (pcat['objType'].astype(str)=='SKY') )
     skyindex = 300-pcat[sfibs]['fiberId']
     # Calculate the median sky spectrum
     skyspec = np.median(spec.flux[skyindex,:],axis=0)
@@ -468,7 +489,7 @@ def snrcat(spec,plugmap):
 
     # Load the plugging data
     pcat = plugmap['PLUGMAPOBJ']
-    fibs, = np.where( (pcat['fiberId']>=0) & (pcat['holeType']=='OBJECT') & (pcat['spectrographId']==2) )
+    fibs, = np.where( (pcat['fiberId']>=0) & (pcat['holeType'].astype(str)=='OBJECT') & (pcat['spectrographId']==2) )
     fiberindex = 300-pcat[fibs]['fiberId']
     cat['apogee_id'][fiberindex] = pcat[fibs]['tmass_style']
     cat['ra'][fiberindex] = pcat[fibs]['ra']
@@ -482,7 +503,7 @@ def snrcat(spec,plugmap):
 
 
 # Linear fit to log(S/N) vs. H
-def snrhmag(cat,nreads,nframes,hfid=12.2):
+def snrhmag(cat,nreads,nframes,hfid=11.0):
     """Returns the S/N for the fiducial H magnitude.
 
     This fits a line to log(S/N) vs. Hmag for the stars and
@@ -498,7 +519,7 @@ def snrhmag(cat,nreads,nframes,hfid=12.2):
     nframes: int
          The total number of reads in the entire exposure.
     hfid : float, optional
-         The fiducial Hmag.  The default is 12.2.
+         The fiducial Hmag.  The default is H=11.0 for SDSS-V/MWM in the FPS era.
 
     Returns
     -------
@@ -518,27 +539,64 @@ def snrhmag(cat,nreads,nframes,hfid=12.2):
 
     """
 
-    gd, = np.where( (cat['objtype'] != 'SKY') & (cat['hmag'] > 4) & (cat['hmag'] < 20) & (cat['snr'] > 0) )
-    coef = np.polyfit(cat[gd]['hmag'],np.log10(cat[gd]['snr']),1)
-    snr_fid = 10**np.polyval(coef,hfid)
+    # Linear fit to log(snr) vs. Hmag for ALL objects
+    gdall, = np.where( (cat['objtype'] != 'SKY') & (cat['hmag'] > 4) & (cat['hmag'] < 20) & (cat['snr'] > 0) & (cat['snr']>0))
+    if len(gdall)>2:
+        coefall = np.polyfit(cat[gdall]['hmag'],np.log10(cat[gdall]['snr']),1)
+    else:
+        coefall = np.zeros(2,float)+np.nan
+    # Linear fit to log(S/N) vs. H for 10<H<11.5
+    gd, = np.where( (cat['objtype'] != 'SKY') & (cat['hmag']>=10.0) & (cat['hmag']<=11.5) & (cat['snr'] > 0) & (cat['snr']>0))
+    if len(gd)>2:
+        coef = np.polyfit(cat[gd]['hmag'],np.log10(cat[gd]['snr']),1)
+    else:
+        coe = np.zeros(2,float)+np.nan
+    if len(gd)>2:
+        snr_fid = 10**np.polyval(coef,hfid)
+    elif len(gdall)>2:
+        snr_fid = 10**np.polyval(coefall,hfid)
+    else:
+        snr_Fid = np.median(cat['snr'][gd])
+
+    # This is the full pipeline exposure-level S/N (altsn)
+    #   copied from apogeereduce/qa/plotmag.pro
+    #   alternative S/N as computed from median of all stars with H<12.2, scaled
+    snstars, = np.where(cat['hmag'] < hfid)
+    scale = np.sqrt(10**(0.4*(cat['hmag'][snstars]-hfid)))
+    snr_fid_scale = np.median(cat['snr'][snstars]*scale)
+
     # Predicted S/N at end of exposure
     #  (S/N)^2 should scale with time
     snr_predict = np.sqrt( snr_fid**2*np.float(nframes)/np.float(nreads) )
 
+    # Calculate zeropoints from known H band mags.
+    # Use a static zeropoint to calculate sky brightness.
+    fiberobj, = np.where((cat['objtype'] != 'SKY') & (cat['hmag'] > 4) & (cat['flux']>0))
+    skyzero = 14.75 + (2.5 * np.log10(nreads))
+    tmp = cat['hmag'][fiberobj] + (2.5 * np.log10(cat['flux'][fiberobj]))
+    zero = np.nanmedian(tmp)
+    zerorms = mad(cat['hmag'][fiberobj] + (2.5 * np.log10(cat['flux'][fiberobj])))
+    zeronorm = zero - (2.5 * np.log10(nreads))
+
     dtype = np.dtype([('framenum',int),('read',int),('hmag_fid',np.float),('snr_fid',np.float),
-                      ('logsnr_hmag_coef',(np.float,2)),('snr_predict',np.float)])
+                      ('snr_fid_scale',float),('logsnr_hmag_coef_all',(np.float,2)),('logsnr_hmag_coef',(np.float,2)),
+                      ('snr_predict',np.float),('zero',float),('zeronorm',float)])
     coefstr = np.zeros(1,dtype=dtype)
     coefstr['hmag_fid'] = hfid
     coefstr['snr_fid'] = snr_fid
+    coefstr['snr_fid_scale'] = snr_fid_scale
+    coefstr['logsnr_hmag_coef_all'] = coefall
     coefstr['logsnr_hmag_coef'] = coef
     coefstr['snr_predict'] = snr_predict
+    coefstr['zero'] = zero
+    coefstr['zeronorm'] = zeronorm
     coefstr = Table(coefstr)
 
     return coefstr
 
 
 # Run everything
-def runquick(framenum,observatory='apo',lastread=None,hfid=12.2):
+def runquick(framenum,observatory='apo',lastread=None,hfid=11.0):
     """This runs all of the main steps of the quick reduction.
     
     Parameters
@@ -550,7 +608,7 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=12.2):
     lastread : int or string
              The number for the last read to use.
     hfid : float, optional
-         The fiducial Hmag.  The default is 12.2.
+         The fiducial Hmag.  The default is 11.0.
 
     Returns
     -------
@@ -573,25 +631,36 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=12.2):
 
     """
 
-    mjd = apload.cmjd(np.int(framenum))
+    mjd = getmjd(framenum)
     if lastread is None:
         print('Running APQUICK on '+str(framenum)+' MJD='+str(mjd)+" all reads ")
     else:
         print('Running APQUICK on '+str(framenum)+' MJD='+str(mjd)+" "+str(lastread)+" reads")
 
     # Get apRaw directory
-    sdss_path = path.Path()
-    rawdir = sdss_path.dir('apRaw',num=framenum,read=1,mjd=mjd)
-    if observatory=='apo':
-        prefix = 'ap'
+    if config['apogee_mountain'].get('raw_dir') is not None:
+        rawdir = config['apogee_mountain'].get('raw_dir')
     else:
-        prefix = 'as'
-    psfdir = sdss_path.dir('apPSF',apred='quickred',prefix=prefix,chip='b',num=1)
-    plugdir = "/data-ql/plugmaps/"
-    detdir = sdss_path.dir('apDetector',apred='quickred',prefix=prefix,chip='b',num=1)
-
+        rawdir = '/data/apogee/raw/'
+    rawdir += str(mjd)+'/'   # add MJD5 subdirectory
+    # Get redux directory
+    if config['apogee_mountain'].get('redux_dir') is not None:
+        redux_dir = config['apogee_mountain'].get('redux_dir')
+    else:
+        redux_dir = '/data/apogee/redux/'
+    caldir = redux_dir+'cal/'
+    psfdir = caldir+'psf/'
+    detdir = caldir+'detector/'
+    # plugmap/configuration directory
+    if config['apogee_mountain'].get('plugmap_dir') is not None:
+        plugdir = config['apogee_mountain'].get('plugmap_dir')
+    else:
+        plugdir = '/data/apogee/plugmaps/'
     # Load the reads
     bframes,eframes,nreads = loadframes(rawdir,framenum,2,lastread=lastread)
+    if bframes is None:
+        print('Cannot run quicklook')
+        return None,None,None,None
     head = eframes[-1].head.copy()   # header of last read
     nframes = np.int(head['NFRAMES'])
     # Do Fowler/CDS collapse
@@ -606,7 +675,7 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=12.2):
     gain = np.median(gainim)
     # Generate the noise image
     err = noisemodel(im,nreads,rdnoise,gain)
-    frame = Frame("",head,im,0)
+    frame = Frame("",head,im,framenum,0)
     frame.err = err
     frame.head['FRAMENUM'] = framenum
     # Load the trace information
@@ -619,7 +688,7 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=12.2):
     plugfile = plugdir+'plPlugMapA-'+head['name']+'.par'
     if os.path.exists(plugfile) is False:
         raise Exception(plugfile+' NOT FOUND')
-    plugmap = yanny.yanny(plugfile,np=True)
+    plugmap = yanny.yanny(plugfile)
     # Subtract the sky
     subspec = skysub(spec,plugmap)
     # Create the S/N catalog
@@ -636,7 +705,7 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=12.2):
 
 
 # Write out results
-def writeresults(outfile, frame, sframe, cat, coefstr):
+def writeresults(outfile, frame, sframe, cat, coefstr, compress=False):
     """This writes out the results of the quick reduction to an output file.
     
     Parameters
@@ -652,6 +721,9 @@ def writeresults(outfile, frame, sframe, cat, coefstr):
     coefstr : numpy structured array
             Information on the fit of log(S/N) vs. Hmag and the
             S/N at the fiducial Hmag.
+    compress : boolean, optional
+         Gzip compress the final FITS file.  This reduces the file size
+         by a factor of ~3x.  Default is False.
              
     Returns
     -------
@@ -711,28 +783,7 @@ def writeresults(outfile, frame, sframe, cat, coefstr):
     hdu.header.add_history("Collapsed 2D image and noise model (ADU)")
     hdulist.writeto(outfile,overwrite=True)
     hdulist.close() 
-
-
-# Main command-line program
-if __name__ == "__main__":
-    from argparse import ArgumentParser
-    parser = ArgumentParser(description='The APOGEE Quick Reduction/Look software that runs on a single exposure.')
-    parser.add_argument('framenum', nargs='?', help='APOGEE 8-digit frame/exposure number, e.g. 28200054')
-    parser.add_argument('observatory', nargs='?', default='apo', help='Observatory: apo or lco')
-    parser.add_argument('lastread', nargs='?', default=None, help='OPTIONAL. Final read to use')
-    parser.add_argument('--outfile', type=str, default=None, help='Output filename')
-    parser.add_argument('--hfid', type=int, default=12.2, help='Fiducial H-magnitude')
-    args = parser.parse_args()
-
-    # Run everything
-    frame, spec, cat, coefstr = runquick(args.framenum,args.observatory,args.lastread,hfid=args.hfid)
-
-    # Write to file
-    if args.outfile is None:
-        if args.lastread is None:
-            outfile = ('apq-%8d.fits' % int(args.framenum))
-        else:
-            outfile = ('apq-%8d_%03d.fits' % (int(args.framenum),int(args.lastread)))
-    else:
-        outfile = args.outfile
-    writeresults(outfile, frame, spec, cat, coefstr)
+    
+    # gzip compress?
+    if compress:
+        ret = subprocess.call(['gzip',outfile])    # compress final catalog

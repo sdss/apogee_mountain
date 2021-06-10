@@ -7,9 +7,10 @@ __version__ = '20210608'  # yyyymmdd
 
 import os
 import traceback
-import Queue
+from queue import Queue
 import threading
 from . import apquick
+from . import config  # import the loaded config
 
 
 def getmjd(frame) :
@@ -66,7 +67,7 @@ def do_quicklook(args):
 
     observatory = 'apo'
     
-    dum, framenum, lastread = args
+    cmd, framenum, lastread = args
     hfid = 12.2
     
     try:
@@ -76,10 +77,8 @@ def do_quicklook(args):
         # Write to file
         mjd = getmjd(framenum)
         # Get directory from the configuration settings
-        if 
-        
-        if os.environ.get('APQL_DIR') is not None:
-            outdir = os.environ['APQL_DIR']
+        if config['apogee_mountain'].get('quickred_dir') is not None:
+            outdir = config['apogee_mountain'].get('quickred_dir')
         else:
             outdir = '/data/apogee/quickred/'
         if outdir.endswith('/') is False: outdir+='/'
@@ -112,12 +111,16 @@ def main(in_queue,reply_queue):
     
     while True:
         try:
-            args = in_queue.get(block=True)
-            if type(args) is tuple:
-                msg = args[0]
-            else:
-                msg = args
+            #args = in_queue.get(block=True)
+            ## Get the command
+            #if type(args) is tuple:
+            #    msg = args[0]
+            #else:
+            #    msg = args
 
+            args = ('UTR',38110011,10)
+
+            # Go through the command options
             if msg == 'PING':
                 # Respond
                 reply_queue.put('PONG')
@@ -137,6 +140,13 @@ def main(in_queue,reply_queue):
                 
             elif msg == 'UTR':
                 coefstr = do_quicklook(args)
+                # Send SNR back to apogeeql
+                if coefstr is not None:
+                    reply_queue.put(('utrData',coefstr['framenum'][0],coefstr['read'][0],
+                                     coefstr['hmag_fid'][0],coefstr['snr_fid'][0]))
+
+            elif msg == 'UTRDONE':
+                coefstr = do_quickred(args)
                 # Send SNR back to apogeeql
                 if coefstr is not None:
                     reply_queue.put(('utrData',coefstr['framenum'][0],coefstr['read'][0],

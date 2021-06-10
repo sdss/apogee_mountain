@@ -8,6 +8,7 @@ apogee_mountain:
   raw_dir: /data/apogee/raw/
   plugmap_dir: /data/apogee/plugmaps/
   redux_dir: /data/apogee/redux/
+  quickred_dir: /data/apogee/quickred/
 
 logging:
   logdir: /data/apogee/logs/

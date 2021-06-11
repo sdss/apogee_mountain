@@ -23,7 +23,7 @@ Here are the main steps:
 from __future__ import print_function
 
 __authors__ = 'David Nidever <dnidever@montana.edu>'
-__version__ = '20180922'  # yyyymmdd                                                                                                                           
+#__version__ = '20180922'  # yyyymmdd                                                                                                                           
 
 import os
 import numpy as np
@@ -33,7 +33,8 @@ from astropy.table import Table, Column
 from glob import glob
 #from apogee_drp.utils import yanny, apload
 #from sdss_access.path import path
-from . import config   # get loaded config values
+from . import config  # get loaded config values 
+from . import __version__
 #from . import yanny
 import subprocess
 
@@ -695,8 +696,11 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=11.0):
     cat = snrcat(subspec,plugmap)
     # Fit line and get fiducial S/N
     coefstr = snrhmag(cat,nreads,nframes,hfid=hfid)
+    # add some relevant columns
     coefstr['framenum'] = framenum
     coefstr['read'] = nreads
+    coefstr['exptype'] = head.get('EXPTYPE')
+    coefstr['ditherpos'] = head.get('DITHPIX')
     # Print out the S/N values
     print('S/N (H=%5.2f) = %5.2f (%3d reads)' % (hfid,coefstr['snr_fid'],nreads))
     print('S/N (H=%5.2f) = %5.2f (prediction for %3d reads)' % (hfid,coefstr['snr_predict'],nframes))
@@ -743,6 +747,7 @@ def writeresults(outfile, frame, sframe, cat, coefstr, compress=False):
 
     # HDU0: header only
     head = frame.head
+    head.add_history('apogee_mountain version: '+str(__version__))
     head.add_history("APQUICK results for "+str(head['FRAMENUM']))
     head.add_history("HDU0: Header only")
     head.add_history("HDU1: coefstr, S/N for fiducial Hmag")

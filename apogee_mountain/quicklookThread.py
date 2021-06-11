@@ -9,9 +9,11 @@ import os
 import traceback
 from queue import Queue
 import threading
+from astropy.io import fits
 from . import apquick
 from . import config  # import the loaded config
 
+from sdssdb.peewee.sdss5db import opsdb, targetdb
 
 def getmjd(frame) :
     """ Get chracter MJD from frame number """
@@ -19,18 +21,41 @@ def getmjd(frame) :
     return int(num)+55562
 
 
-def writedb(cat,coefstr):
+def writedb(cat,coefstr,exposure_pk,tablename):
     """ Write quicklook information to the database."""
 
-    # Write information to quicklook
-    print('writing to quicklook table')
-    
-    # If it's the last read of the exposure, then write
-    # to quickred and camera_frame
-    if lastread:
-        print('writing to quickred and camera_frame tables')
+    if tablename == 'quicklook':
 
-    # use sdssdb package, check peewee part
+        # pk | snr_standard | logsnr_hmag_coef | exposure_pk | readnum | exptype | hmag_standard | snr_standard_scale | snr_predict | logsnr_hmag_coef_all | zeropt 
+
+        opsdb.Quicklook.create(snr_standard=coefstr['snr_fid'][0],
+                               logsnr_hmag_coef=coefstr['logsnr_hmag_coef'][0],
+                               exposure_pk=exposure_pk,
+                               readnum=coefstr['read'][0],
+                               exptype=coefstr['exptype'][0],
+                               hmag_standard=coefstr['hmag_fid'][0],
+                               snr_standard_scale=coefstr['snr_fid_scale'][0],
+                               snr_predict=coefstr['snr_predict'][0],
+                               logsnr_hmag_coef_all=coefstr['logsnr_hmag_coef_all'][0],
+                               zeropt=coefstr['zeronorm'][0])
+    elif tablename == 'quickred':
+
+        # pk | exposure_pk | snr_standard | logsnr_hmag_coef | dither_pixpos | snr_source | hmag_standard | snr_standard_scale | logsnr_hmag_coef_all | zeropt 
+
+        opsdb.Quickred.create(snr_standard=coefstr['snr_fid'][0],
+                              logsnr_hmag_coef=coefstr['logsnr_hmag_coef'][0],
+                              exposure_pk=exposure_pk,
+                              readnum=coefstr['read'][0],
+                              exptype=coefstr['exptype'][0],
+                              dither_pixpos=coefstr['ditherpos'][0],
+                              snr_source='quicklook',
+                              hmag_standard=coefstr['hmag_fid'][0],
+                              snr_standard_scale=coefstr['snr_fid_scale'][0],
+                              logsnr_hmag_coef_all=coefstr['logsnr_hmag_coef_all'][0],
+                              zeropt=coefstr['zeronorm'][0])
+
+    else:
+        print(tablename+' not supported')
     
         
 def do_getconfig(cmd, configid):
@@ -41,38 +66,47 @@ def do_getconfig(cmd, configid):
 def do_quicklook(args):
     """ Run APOGEE quicklook on a new read."""
     # run apquick.py
-
-    # runquick Parameters
-    # framenum : string
-    #          The APOGEE frame number of the exposure to process.
-    # observatory : string
-    #            The observatory.  Either "apo" or "lco".
-    # lastread : int or string
-    #          The number for the last read to use.
-    # hfid : float, optional
-    #      The fiducial Hmag.  The default is 12.2.
-    #
-    # runquick Returns
-    # frame : Frame object
-    #       The extracted 2D image and noise model.
-    # spec : SpecFrame object
-    #      The extracted spectra and errors with the sky subtracted.
-    # cat : numpy structured array
-    #     The catalog of information on each fiber including the S/N.
-    # coefstr : numpy structured array
-    #        Information on the fit of log(S/N) vs. Hmag and the
-    #        S/N at the fiducial Hmag.
-
-    # "observatory" is needed for sdss_path, but I think this has been changed for certain file types
-
-    observatory = 'apo'
     
-    cmd, framenum, lastread = args
-    hfid = 12.2
+    # we got a new filename for the UTR exposure (full path)
+    # expecting /data-ql/MJD5/apRaw-DDDDXXXX-RRR.fits,2374,2,50
+    # where MJD5 is the MJD of the day
+    # where DDDD is the day number starting at 0 from Jan.1 2011
+    # where XXXX is the exposure number of that day
+    # RRR is the UTR read number for this exposure
+    # message is UTR, absolute_filename, exposure_pk, readnum, nreadsCommanded
+    cmd, filename, exposure_pk, readnum, numReadsCommanded = args
+    basename = os.path.basename(filename)
+    mjd5 = os.path.basename(os.path.dirname(filename))
+    basesubs = basename.split('-')
+    framenum = basesubs[1]
+    readnum2 = basesubs[2]
+
+    hfid = 11.0   # fiducial magnitude
     
     try:
         # Run quicklook
-        frame, spec, cat, coefstr = apquick.runquick(framenum,observatory,lastread,hfid=hfid)
+        frame, spec, cat, coefstr = apquick.runquick(framenum,lastread=readnum,hfid=hfid)        
+        # Write information to the database
+        writedb(cat,coefstr,exposure_pk,'quicklook')
+        return True
+    except:
+        print('do_quicklook exception')
+        traceback.print_exc()
+        return False
+
+
+def do_quickred(args):
+    """ Run APOGEE quicklook on completed exposure"""
+    # run apquick.py
+    
+    # message is UTRDONE, framenum, mjd5, exposure_pk
+    cmd, framenum, mjd5, exposure_pk = args
+
+    hfid = 11.0  # fiducial magnitude
+    
+    try:
+        # Run quicklook
+        frame, spec, cat, coefstr = apquick.runquick(framenum,hfid=hfid)
 
         # Write to file
         mjd = getmjd(framenum)
@@ -83,23 +117,15 @@ def do_quicklook(args):
             outdir = '/data/apogee/quickred/'
         if outdir.endswith('/') is False: outdir+='/'
         outdir += str(mjd)   # add MJD
-        outfile = outdir + ('apq-%8d_%03d.fits' % (int(framenum),int(lastread)))        
-        if lastread is None:
-            outfile = ('apq-%8d.fits' % int(framenum))
-        else:
-            outfile = ('apq-%8d_%03d.fits' % (int(framenum),int(lastread)))
-        apquick.writeresults(outfile, frame, spec, cat, coefstr)
-        
+        outfile = outdir + ('apq-%8d.fits' % int(framenum))
+        apquick.writeresults(outfile, frame, spec, cat, coefstr)        
         # Write information to the database
-        writedb(cat,coefstr)
-
-        return coefstr
-        
+        writedb(cat,coefstr,exposure_pk,'quickred')
+        return True
     except:
-        print('do_quicklook exception')
+        print('do_quickred exception')
         traceback.print_exc()
-        return None
-
+        return False
 
 
 def main(in_queue,reply_queue):

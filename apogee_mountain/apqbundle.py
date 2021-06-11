@@ -30,6 +30,11 @@ from sdss_access.path import path
 warnings.filterwarnings("ignore", message="numpy.dtype size changed")
 warnings.filterwarnings("ignore", message="numpy.ufunc size changed")
 
+def getmjd(frame) :
+    """ Get chracter MJD from frame number """
+    num = (int(frame) - int(frame)%10000 ) / 10000
+    return int(num)+55562
+
 def apbundle(framenum,indir=None,outdir=None,compress=False,clobber=True,outfiles=None):
     """This bundles the raw APOGEE frames and optionally compresses them.
 
@@ -82,7 +87,7 @@ def apbundle(framenum,indir=None,outdir=None,compress=False,clobber=True,outfile
 
     # ID8
     frameid = ("%08d" % np.int(framenum))
-    mjd = apload.cmjd(np.int(framenum))
+    mjd = getmjd(int(framenum))
 
     # Get apRaw directory
     sdss_path = path.Path()

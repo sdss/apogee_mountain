@@ -17,9 +17,9 @@ def do_bundle(args):
     """ Bundle a new exposure."""
     # run apbundle.py on this exposure
     # start it in a "no wait" job
-    framenum = args[1]
+    cmd, framenum, mjd5, exposure_pk = args
     try:
-        apqbundle.apbundle(framenum,indir=None,outdir=None,compress=False,clobber=True,outfiles=None)
+        apqbundle.apbundle(framenum,indir=None,outdir=None,compress=True,clobber=True,outfiles=None)
         return True
     except:
         print('do_bundle exception')

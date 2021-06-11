@@ -184,6 +184,7 @@ def apzip(files,delete=True,verbose=True):
             if shape != shape1:
                 print('Images dimensions of READ1 (in exten=1) and READ'+str(i)+' (in exten='+str(i)+') do NOT MATCH')
                 if os.path.exists(dcounts_tempfile): os.remove(dcounts_tempfile)
+                os.close(tid)
                 inhdul.close()
                 return
 
@@ -212,6 +213,7 @@ def apzip(files,delete=True,verbose=True):
         # Close dcounts_tempfile
         temphdul.writeto(dcounts_tempfile,overwrite=True,checksum=True)
         temphdul.close()
+        os.close(tid)
 
         # Calculate average dCounts
         avg_dcounts = np.round( tot_dcounts/(nreads-1) )  # must be an integer
@@ -290,7 +292,7 @@ def apzip(files,delete=True,verbose=True):
         # Write and close the file
         outhdul.writeto(outfile_precmp,overwrite=True,checksum=True)
         outhdul.close()
-            
+
         # Delete temporary file
         if os.path.exists(dcounts_tempfile): os.remove(dcounts_tempfile)
 
@@ -310,6 +312,7 @@ def apzip(files,delete=True,verbose=True):
     if verbose: print('Step III: Compressing with fpack')
     if os.path.exists(outfile_precmp+'.fz'): os.remove(outfile_precmp+'.fz')
     try:
+        # -C suppresses checksum update
         out = subprocess.run(['fpack','-C',outfile_precmp],shell=False,capture_output=True)
         if out.stdout.strip().decode() != '':
             print('fpack error')
@@ -321,16 +324,6 @@ def apzip(files,delete=True,verbose=True):
         traceback.print_exc()
         if os.path.exists(outfile_precmp): os.remove(outfile_precmp)
         return
-
-    #SPAWN,['fpack','-C',outfile_precmp],/noshell,out,errout   # -C suppresses checksum update
-    #outbd = where(stregex(out,'error',/fold_case,/boolean) eq 1,noutbd)
-    #if errout[0] ne '' or noutbd gt 0 :
-    #    if errout[0] ne '' then error = 'fpack error '+errout
-    #    if nbdout gt 0 then error=error+out
-    #    if not keyword_set(silent) then print,error
-    #    FILE_DELETE,outfile_precmp,/allow   # delete temporary file
-    #    return
-
 
     # Make final output filename
     outdir = os.path.dirname(files)+'/'
@@ -353,6 +346,7 @@ def apzip(files,delete=True,verbose=True):
 
     # Delete temporary files
     if os.path.exists(outfile_precmp): os.remove(outfile_precmp)  # delete temporary file
+    os.close(tid2)
 
     # Delete original file
     if delete:

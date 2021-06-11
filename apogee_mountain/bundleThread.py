@@ -19,7 +19,7 @@ def do_bundle(args):
     # start it in a "no wait" job
     cmd, framenum, mjd5, exposure_pk = args
     try:
-        apqbundle.apbundle(framenum,indir=None,outdir=None,compress=True,clobber=True,outfiles=None)
+        bundel_files = apqbundle.apbundle(framenum,indir=None,outdir=None,compress=True,clobber=True,outfiles=None)
         return True
     except:
         print('do_bundle exception')

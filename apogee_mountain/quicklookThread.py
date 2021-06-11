@@ -25,34 +25,39 @@ def writedb(cat,coefstr,exposure_pk,tablename):
     """ Write quicklook information to the database."""
 
     if tablename == 'quicklook':
+        try:
+            # pk | snr_standard | logsnr_hmag_coef | exposure_pk | readnum | exptype | hmag_standard | snr_standard_scale | snr_predict | logsnr_hmag_coef_all | zeropt 
+            opsdb.Quicklook.create(snr_standard=coefstr['snr_fid'][0],
+                                   logsnr_hmag_coef=coefstr['logsnr_hmag_coef'][0],
+                                   exposure_pk=exposure_pk,
+                                   readnum=coefstr['read'][0],
+                                   exptype=coefstr['exptype'][0],
+                                   hmag_standard=coefstr['hmag_fid'][0],
+                                   snr_standard_scale=coefstr['snr_fid_scale'][0],
+                                   snr_predict=coefstr['snr_predict'][0],
+                                   logsnr_hmag_coef_all=coefstr['logsnr_hmag_coef_all'][0],
+                                   zeropt=coefstr['zeronorm'][0])
+        except:
+            print('write quicklook exception')
+            traceback.print_exc()
 
-        # pk | snr_standard | logsnr_hmag_coef | exposure_pk | readnum | exptype | hmag_standard | snr_standard_scale | snr_predict | logsnr_hmag_coef_all | zeropt 
-
-        opsdb.Quicklook.create(snr_standard=coefstr['snr_fid'][0],
-                               logsnr_hmag_coef=coefstr['logsnr_hmag_coef'][0],
-                               exposure_pk=exposure_pk,
-                               readnum=coefstr['read'][0],
-                               exptype=coefstr['exptype'][0],
-                               hmag_standard=coefstr['hmag_fid'][0],
-                               snr_standard_scale=coefstr['snr_fid_scale'][0],
-                               snr_predict=coefstr['snr_predict'][0],
-                               logsnr_hmag_coef_all=coefstr['logsnr_hmag_coef_all'][0],
-                               zeropt=coefstr['zeronorm'][0])
     elif tablename == 'quickred':
-
-        # pk | exposure_pk | snr_standard | logsnr_hmag_coef | dither_pixpos | snr_source | hmag_standard | snr_standard_scale | logsnr_hmag_coef_all | zeropt 
-
-        opsdb.Quickred.create(snr_standard=coefstr['snr_fid'][0],
-                              logsnr_hmag_coef=coefstr['logsnr_hmag_coef'][0],
-                              exposure_pk=exposure_pk,
-                              readnum=coefstr['read'][0],
-                              exptype=coefstr['exptype'][0],
-                              dither_pixpos=coefstr['ditherpos'][0],
-                              snr_source='quicklook',
-                              hmag_standard=coefstr['hmag_fid'][0],
-                              snr_standard_scale=coefstr['snr_fid_scale'][0],
-                              logsnr_hmag_coef_all=coefstr['logsnr_hmag_coef_all'][0],
-                              zeropt=coefstr['zeronorm'][0])
+        try:
+            # pk | exposure_pk | snr_standard | logsnr_hmag_coef | dither_pixpos | snr_source | hmag_standard | snr_standard_scale | logsnr_hmag_coef_all | zeropt 
+            opsdb.Quickred.create(snr_standard=coefstr['snr_fid'][0],
+                                  logsnr_hmag_coef=coefstr['logsnr_hmag_coef'][0],
+                                  exposure_pk=exposure_pk,
+                                  readnum=coefstr['read'][0],
+                                  exptype=coefstr['exptype'][0],
+                                  dither_pixpos=coefstr['ditherpos'][0],
+                                  snr_source='quicklook',
+                                  hmag_standard=coefstr['hmag_fid'][0],
+                                  snr_standard_scale=coefstr['snr_fid_scale'][0],
+                                  logsnr_hmag_coef_all=coefstr['logsnr_hmag_coef_all'][0],
+                                  zeropt=coefstr['zeronorm'][0])
+        except:
+            print('write quickred exception')
+            traceback.print_exc()
 
     else:
         print(tablename+' not supported')

@@ -23,8 +23,11 @@ import warnings
 from astropy.io import fits
 from astropy.table import Table, Column
 from glob import glob
-from apogee_drp.utils import yanny, apload
-from sdss_access.path import path
+import time
+#from apogee_drp.utils import yanny, apload
+#from sdss_access.path import path
+from . import config  # get loaded config values 
+from . import apzip
 
 # Ignore these warnings, it's a bug
 warnings.filterwarnings("ignore", message="numpy.dtype size changed")
@@ -35,7 +38,7 @@ def getmjd(frame) :
     num = (int(frame) - int(frame)%10000 ) / 10000
     return int(num)+55562
 
-def apbundle(framenum,indir=None,outdir=None,compress=False,clobber=True,outfiles=None):
+def bundle(framenum,indir=None,outdir=None,compress=False,clobber=True,outfiles=None):
     """This bundles the raw APOGEE frames and optionally compresses them.
 
     The data will be output in this format:
@@ -83,6 +86,7 @@ def apbundle(framenum,indir=None,outdir=None,compress=False,clobber=True,outfile
 
     """
 
+    t0 = time.time()
     npix = 2048
 
     # ID8
@@ -90,16 +94,24 @@ def apbundle(framenum,indir=None,outdir=None,compress=False,clobber=True,outfile
     mjd = getmjd(int(framenum))
 
     # Get apRaw directory
-    sdss_path = path.Path()
-    rawdir = sdss_path.dir('apRaw',num=framenum,read=1,mjd=mjd)
-    if observatory=='apo':
-        prefix = 'ap'
+    if config['apogee_mountain'].get('raw_dir') is not None:
+        rawdir = config['apogee_mountain'].get('raw_dir')
     else:
-        prefix = 'as'
-    archive_dir = sdss_path.dir(prefix+'R',mjd=mjd,chip='a',num=1)
+        rawdir = '/data/apogee/raw/'
+    rawdir += str(mjd)+'/'   # add MJD5 subdirectory
+    # Get archive directory
+    if config['apogee_mountain'].get('archive_dir') is not None:
+        archive_dir = config['apogee_mountain'].get('archive_dir')
+    else:
+        archive_dir = '/data/apogee/archive/'    
+    archive_dir += str(mjd)+'/'   # add MJD5 subdirectory
+    if os.path.exists(archive_dir) is False:
+        os.mkdir(archive_dir)
+
     if outdir is None: outdir = archive_dir
     
     # Find the files
+    prefix = 'ap'
     files = np.sort(glob(rawdir+'/'+prefix+'Raw-'+frameid+'-???.fits'))
     nfiles = len(files)
     if nfiles==0:
@@ -123,7 +135,7 @@ def apbundle(framenum,indir=None,outdir=None,compress=False,clobber=True,outfile
     chiptag = ['a','b','c']
     outfiles = []
     for ch in chiptag:
-        o = os.path.join(outdir,os.path.basename(sdss_path.full(prefix+'R',mjd=mjd,chip=ch,num=frameid).replace('apz','fits')))
+        o = outdir+prefix+'R-'+ch+'-'+frameid+'.fits'
         outfiles.append(o)
 
     # Final Xsize
@@ -138,7 +150,7 @@ def apbundle(framenum,indir=None,outdir=None,compress=False,clobber=True,outfile
     if (np.sum(test)>0) & (clobber is False):
       raise Exception('Output files exist already.  Set /clobber to overwrite')
 
-    print('Writing bundled file to '+" ".join(outfiles))
+    print('Writing bundled file to '+outdir+prefix+'R-[abc]-'+frameid+'.fits')
 
     # Initialize the three bundled files
     ahead = head.copy()
@@ -150,21 +162,30 @@ def apbundle(framenum,indir=None,outdir=None,compress=False,clobber=True,outfile
     remkeys = ["NAXIS1","NAXIS2","PCOUNT","GCOUNT","CHECKSUM","DATASUM","BZERO","BSCALE"]
     for k in remkeys:
         if ahead.get(k) is not None: ahead.remove(k)
-    fits.writeto(outfiles[0],None,ahead,checksum=True,overwrite=True)
+    #fits.writeto(outfiles[0],None,ahead,checksum=True,overwrite=True)
+    hdula = fits.HDUList()
+    hdula.append(fits.PrimaryHDU(None,ahead))
 
     bhead = ahead.copy()
     bhead["CHIP"] = "b"
     remkeys = ["CHEKSUM","DATASUM"]
     for k in remkeys:
         if bhead.get(k) is not None: bhead.remove(k)
-    fits.writeto(outfiles[1],None,bhead,checksum=True,overwrite=True)
+    #fits.writeto(outfiles[1],None,bhead,checksum=True,overwrite=True)
+    hdulb = fits.HDUList()
+    hdulb.append(fits.PrimaryHDU(None,bhead))
 
     chead = ahead
     chead["CHIP"] = "c"
     remkeys = ["CHEKSUM","DATASUM"]
     for k in remkeys:
         if chead.get(k) is not None: chead.remove(k)    
-    fits.writeto(outfiles[2],None,chead,checksum=True,overwrite=True)
+    #fits.writeto(outfiles[2],None,chead,checksum=True,overwrite=True)
+    hdulc = fits.HDUList()
+    hdulc.append(fits.PrimaryHDU(None,chead))
+
+    # fits.writeto() and fits.append() doesn't add CHECKSUM to extensions
+    # using the HDU list does
 
     # Read in the frames
     for fpos in range(nfiles):
@@ -224,7 +245,8 @@ def apbundle(framenum,indir=None,outdir=None,compress=False,clobber=True,outfile
             if ahead.get(k) is not None: ahead.remove(k)
         ahead["CHIP"] = "a"
         ahead["NREAD"] = nfiles
-        fits.append(outfiles[0],im1,ahead,checksum=True)
+        #fits.append(outfiles[0],im1,ahead,verify=False,checksum=True)
+        hdula.append(fits.PrimaryHDU(im1,ahead))
 
         # re-write the bzero and bscale to add the '/' that mwrfits automatically adds
         # so as to not mess up the checksum
@@ -245,7 +267,8 @@ def apbundle(framenum,indir=None,outdir=None,compress=False,clobber=True,outfile
         bhead.set("NAXIS2",len(im2[0,:]),after="NAXIS1")
         bhead.set("PCOUNT",0,after="NAXIS2")
         bhead.set("GCOUNT",1,after="PCOUNT")
-        fits.append(outfiles[1],im2,bhead,checksum=True)
+        #fits.append(outfiles[1],im2,bhead,verify=False,checksum=True)
+        hdulb.append(fits.PrimaryHDU(im2,bhead))
 
         # Chip c, BLUE
         #--------------
@@ -263,21 +286,31 @@ def apbundle(framenum,indir=None,outdir=None,compress=False,clobber=True,outfile
         chead.set("NAXIS2",len(im3[0,:]),after="NAXIS1")
         chead.set("PCOUNT",0,after="NAXIS2")
         chead.set("GCOUNT",1,after="PCOUNT")
-        fits.append(outfiles[2],im3,chead,checksum=True)
+        #fits.append(outfiles[2],im3,chead,verify=False,checksum=True)
+        hdulc.append(fits.PrimaryHDU(im3,chead))
 
+    # Write out and close the files
+    hdula.writeto(outfiles[0],overwrite=True,checksum=True)
+    hdula.close()
+    hdulb.writeto(outfiles[1],overwrite=True,checksum=True)
+    hdulb.close()
+    hdulc.writeto(outfiles[2],overwrite=True,checksum=True)
+    hdulc.close()
 
-        # Compress
-        #----------
-        if compress is True:
-            print,'Compressing ',addslash(outdir)+file_basename(apogee_filename('R',num=frameid,chip=chiptag),'.apz')+'.fits'
-            apzip(outfiles)
+    # Compress
+    #----------
+    if compress is True:
+        print,'Compressing ',outfiles
+        #addslash(outdir)+file_basename(apogee_filename('R',num=frameid,chip=chiptag),'.apz')+'.fits'
+        apzip.apzip(outfiles)
 
-            # Return compressed filenames
-            bundle_files = outfiles
-            outfiles = file_dirname(bundle_files)+'/'+file_basename(bundle_files,'.fits')+'.apz'
+        # Return compressed filenames
+        outfiles = [os.path.dirname(bf)+'/'+os.path.basename(bf).replace('.fits','.apz') for bf in outfiles]
 
-    dt = systime(1)-t0
+    dt = time.time()-t0
     print('dt = '+str(dt)+' sec')
 
     # 17 sec for a 60 read file.
     # 204 sec = 3.4 min for 60 read file WITH compression
+
+    return outfiles

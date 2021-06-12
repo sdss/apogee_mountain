@@ -216,8 +216,8 @@ def apzip(files,delete=True,verbose=True):
         os.close(tid)
 
         # Calculate average dCounts
-        avg_dcounts = np.round( tot_dcounts/(nreads-1) )  # must be an integer
-
+        avg_dcounts = np.round( tot_dcounts/(nreads-1) ).astype(np.int32)  # must be an integer
+        # shoud this be int or uint16??
 
         # Initialize the final (pre-compressed) file
         #--------------------------------------------
@@ -227,7 +227,7 @@ def apzip(files,delete=True,verbose=True):
         # Put Average dCounts in HDU0 with the original header
         head0 = fits.getheader(files,0)
         head0['BITPIX'] = 32   # needs to be LONG
-        head0['NAXIS'] = avg_dcounts.ndim,'Dimensionality'  #,after='BITPIX'
+        head0.set('NAXIS',avg_dcounts.ndim,'Dimensionality',after='BITPIX')
         head0.set('NAXIS1',len(avg_dcounts[:,0]),after='NAXIS')
         head0.set('NAXIS2',len(avg_dcounts[0,:]),after='NAXIS1')
         head0.set('BZERO',0,after='NAXIS2')

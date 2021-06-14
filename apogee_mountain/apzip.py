@@ -307,6 +307,7 @@ def apzip(files,delete=True,verbose=True):
     # Close the input file
     inhdul.close()
 
+
     # Step III: Compress the file with fpack
     #--------------------------------------
     if verbose: print('Step III: Compressing with fpack')

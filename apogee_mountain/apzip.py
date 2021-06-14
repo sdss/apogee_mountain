@@ -268,7 +268,7 @@ def apzip(files,delete=True,verbose=True):
             #    # the checksum doesn't match -> send a warning and keep going
             #    print('BAD checksum for file (ext='+str(i)+') '+dcounts_tempfile)
             #    return
-            dcounts = hdu.data
+            dcounts = hdu.data.copy().astype(np.int32)
             
             # Subtract the average dcounts
             resid = dcounts - avg_dcounts

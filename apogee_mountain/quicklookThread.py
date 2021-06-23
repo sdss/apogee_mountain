@@ -7,17 +7,62 @@ __version__ = '20210608'  # yyyymmdd
 
 import os
 import traceback
-from queue import Queue
 import threading
 from astropy.io import fits
 from . import apquick
 from . import config  # import the loaded config
 
-from sdssdb.peewee.sdss5db import opsdb, targetdb
+from peewee import (Model, PostgresqlDatabase, FloatField,
+                    IntegerField, TextField, AutoField)
+from playhouse.postgres_ext import ArrayField
 
-def getmjd(frame) :
+
+database = PostgresqlDatabase(None)
+
+
+class Quicklook(Model):
+
+    pk = AutoField()
+    exposure_pk = IntegerField()
+    snr_standard = FloatField()
+    logsnr_hmag_coef = ArrayField(field_class=FloatField)
+    readnum = IntegerField()
+    exptype = TextField()
+    hmag_standard = FloatField()
+    snr_standard_scale = FloatField()
+    snr_predict = FloatField()
+    logsnr_hmag_coef_all = ArrayField(field_class=FloatField)
+    zeropt = FloatField()
+
+    class Meta:
+        database = database
+        schema = 'opsdb'
+        table_name = 'quicklook'
+
+
+class Quickred(Model):
+
+    pk = AutoField()
+    exposure_pk = IntegerField()
+    snr_standard = FloatField()
+    logsnr_hmag_coef = ArrayField(field_class=FloatField)
+    dither_pixpos = FloatField()
+    snr_source = TextField()
+    hmag_standard = FloatField()
+    snr_standard_scale = FloatField()
+    snr_predict = FloatField()
+    logsnr_hmag_coef_all = ArrayField(field_class=FloatField)
+    zeropt = FloatField()
+
+    class Meta:
+        database = database
+        schema = 'opsdb'
+        table_name = 'quickred'
+
+
+def getmjd(frame):
     """ Get chracter MJD from frame number """
-    num = (int(frame) - int(frame)%10000 ) / 10000
+    num = (int(frame) - int(frame) % 10000 ) / 10000
     return int(num)+55562
 
 
@@ -26,43 +71,43 @@ def writedb(cat,coefstr,exposure_pk,tablename):
 
     if tablename == 'quicklook':
         try:
-            # pk | snr_standard | logsnr_hmag_coef | exposure_pk | readnum | exptype | hmag_standard | snr_standard_scale | snr_predict | logsnr_hmag_coef_all | zeropt 
-            opsdb.Quicklook.create(snr_standard=coefstr['snr_fid'][0],
-                                   logsnr_hmag_coef=coefstr['logsnr_hmag_coef'][0],
-                                   exposure_pk=exposure_pk,
-                                   readnum=coefstr['read'][0],
-                                   exptype=coefstr['exptype'][0],
-                                   hmag_standard=coefstr['hmag_fid'][0],
-                                   snr_standard_scale=coefstr['snr_fid_scale'][0],
-                                   snr_predict=coefstr['snr_predict'][0],
-                                   logsnr_hmag_coef_all=coefstr['logsnr_hmag_coef_all'][0],
-                                   zeropt=coefstr['zeronorm'][0])
+            # pk | snr_standard | logsnr_hmag_coef | exposure_pk | readnum | exptype | hmag_standard | snr_standard_scale | snr_predict | logsnr_hmag_coef_all | zeropt
+            Quicklook.create(snr_standard=coefstr['snr_fid'][0],
+                             logsnr_hmag_coef=coefstr['logsnr_hmag_coef'][0],
+                             exposure_pk=exposure_pk,
+                             readnum=coefstr['read'][0],
+                             exptype=coefstr['exptype'][0],
+                             hmag_standard=coefstr['hmag_fid'][0],
+                             snr_standard_scale=coefstr['snr_fid_scale'][0],
+                             snr_predict=coefstr['snr_predict'][0],
+                             logsnr_hmag_coef_all=coefstr['logsnr_hmag_coef_all'][0],
+                             zeropt=coefstr['zeronorm'][0])
         except:
             print('write quicklook exception')
             traceback.print_exc()
 
     elif tablename == 'quickred':
         try:
-            # pk | exposure_pk | snr_standard | logsnr_hmag_coef | dither_pixpos | snr_source | hmag_standard | snr_standard_scale | logsnr_hmag_coef_all | zeropt 
-            opsdb.Quickred.create(snr_standard=coefstr['snr_fid'][0],
-                                  logsnr_hmag_coef=coefstr['logsnr_hmag_coef'][0],
-                                  exposure_pk=exposure_pk,
-                                  readnum=coefstr['read'][0],
-                                  exptype=coefstr['exptype'][0],
-                                  dither_pixpos=coefstr['ditherpos'][0],
-                                  snr_source='quicklook',
-                                  hmag_standard=coefstr['hmag_fid'][0],
-                                  snr_standard_scale=coefstr['snr_fid_scale'][0],
-                                  logsnr_hmag_coef_all=coefstr['logsnr_hmag_coef_all'][0],
-                                  zeropt=coefstr['zeronorm'][0])
+            # pk | exposure_pk | snr_standard | logsnr_hmag_coef | dither_pixpos | snr_source | hmag_standard | snr_standard_scale | logsnr_hmag_coef_all | zeropt
+            Quickred.create(snr_standard=coefstr['snr_fid'][0],
+                            logsnr_hmag_coef=coefstr['logsnr_hmag_coef'][0],
+                            exposure_pk=exposure_pk,
+                            readnum=coefstr['read'][0],
+                            exptype=coefstr['exptype'][0],
+                            dither_pixpos=coefstr['ditherpos'][0],
+                            snr_source='quicklook',
+                            hmag_standard=coefstr['hmag_fid'][0],
+                            snr_standard_scale=coefstr['snr_fid_scale'][0],
+                            logsnr_hmag_coef_all=coefstr['logsnr_hmag_coef_all'][0],
+                            zeropt=coefstr['zeronorm'][0])
         except:
             print('write quickred exception')
             traceback.print_exc()
 
     else:
         print(tablename+' not supported')
-    
-        
+
+
 def do_getconfig(cmd, configid):
     """ Grab new configuration targeting information."""
     pass
@@ -71,7 +116,7 @@ def do_getconfig(cmd, configid):
 def do_quicklook(args):
     """ Run APOGEE quicklook on a new read."""
     # run apquick.py
-    
+
     # we got a new filename for the UTR exposure (full path)
     # expecting /data-ql/MJD5/apRaw-DDDDXXXX-RRR.fits,2374,2,50
     # where MJD5 is the MJD of the day
@@ -87,10 +132,10 @@ def do_quicklook(args):
     readnum2 = basesubs[2]
 
     hfid = 11.0   # fiducial magnitude
-    
+
     try:
         # Run quicklook
-        frame, spec, cat, coefstr = apquick.runquick(framenum,lastread=readnum,hfid=hfid)        
+        frame, spec, cat, coefstr = apquick.runquick(framenum,lastread=readnum,hfid=hfid)
         # Write information to the database
         writedb(cat,coefstr,exposure_pk,'quicklook')
         return True
@@ -103,12 +148,12 @@ def do_quicklook(args):
 def do_quickred(args):
     """ Run APOGEE quicklook on completed exposure"""
     # run apquick.py
-    
+
     # message is UTRDONE, framenum, mjd5, exposure_pk
     cmd, framenum, mjd5, exposure_pk = args
 
     hfid = 11.0  # fiducial magnitude
-    
+
     try:
         # Run quicklook
         frame, spec, cat, coefstr = apquick.runquick(framenum,hfid=hfid)
@@ -123,7 +168,7 @@ def do_quickred(args):
         if outdir.endswith('/') is False: outdir+='/'
         outdir += str(mjd)   # add MJD
         outfile = outdir + ('apq-%8d.fits' % int(framenum))
-        apquick.writeresults(outfile, frame, spec, cat, coefstr)        
+        apquick.writeresults(outfile, frame, spec, cat, coefstr)
         # Write information to the database
         writedb(cat,coefstr,exposure_pk,'quickred')
         return True
@@ -139,7 +184,7 @@ def main(in_queue,reply_queue):
     threadName = 'Quicklook'
 
     import pdb; pdb.set_trace()
-    
+
     while True:
         try:
             #args = in_queue.get(block=True)
@@ -155,12 +200,12 @@ def main(in_queue,reply_queue):
             if msg == 'PING':
                 # Respond
                 reply_queue.put('PONG')
-                
+
             elif msg == 'EXIT':
                 print('Exiting thread %s' % threadName)
                 reply_queue.put('Exiting thread %s' % threadName)
                 return
-            
+
             elif msg == 'CONFIG':
                 success = do_getconfig(args)
                 #checkFailure(msg.cmd, msg.replyQueue, cmdVar,
@@ -168,7 +213,7 @@ def main(in_queue,reply_queue):
 
             elif msg == 'DITHERPOSITION':
                 pass
-                
+
             elif msg == 'UTR':
                 coefstr = do_quicklook(args)
                 # Send SNR back to apogeeql

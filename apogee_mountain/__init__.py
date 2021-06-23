@@ -1,10 +1,12 @@
 __all__ = ["apquick","apqbundle","quicklookThread","bundleThread"]
 __version__ = '1.0.0'
 
-from sdsstools import get_config, get_logger, get_package_version
+import os
+import yaml
 
 # pip package name
 NAME = "apogee_mountain"
 
 # Loads config. config name is the package name.
-config = get_config(NAME)
+config_fp = open(os.path.join(os.path.dirname(__file__), 'etc/apogee_mountain.yml'))
+config = yaml.load(config_fp.read(), Loader=yaml.SafeLoader)

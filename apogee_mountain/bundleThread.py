@@ -19,7 +19,7 @@ def do_bundle(args):
     # start it in a "no wait" job
     cmd, framenum, mjd5, exposure_pk = args
     try:
-        bundel_files = apqbundle.apbundle(framenum,indir=None,outdir=None,compress=True,clobber=True,outfiles=None)
+        bundle_files = apqbundle.bundle(framenum,indir=None,outdir=None,compress=True,clobber=True,outfiles=None)
         return True
     except:
         print('do_bundle exception')
@@ -40,6 +40,8 @@ def main(in_queue,reply_queue):
                 msg = args[0]
             else:
                 msg = args
+
+            print('bundleThread args: ',args)
 
             if msg == 'PING':
                 # Respond

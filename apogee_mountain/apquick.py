@@ -597,7 +597,7 @@ def snrhmag(cat,nreads,nframes,hfid=11.0):
 
 
 # Run everything
-def runquick(framenum,observatory='apo',lastread=None,hfid=11.0):
+def runquick(framenum,observatory='apo',lastread=None,hfid=11.0,plugfile=None):
     """This runs all of the main steps of the quick reduction.
     
     Parameters
@@ -610,6 +610,8 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=11.0):
              The number for the last read to use.
     hfid : float, optional
          The fiducial Hmag.  The default is 11.0.
+    plugfile : string, optional
+         The absolute path to the plugmap filename.
 
     Returns
     -------
@@ -664,6 +666,7 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=11.0):
         return None,None,None,None
     head = eframes[-1].head.copy()   # header of last read
     nframes = np.int(head['NFRAMES'])
+    exptype = head.get('EXPTYPE')
     # Do Fowler/CDS collapse
     im = fowler(bframes,eframes)
     # Get rdnoise/gain from apDetector file
@@ -686,24 +689,37 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=11.0):
     # Boxcar extract the fibers
     spec = boxextract(frame,tracestr,xlo=950,xhi=1000)
     # Load the plugmap file
-    plugfile = plugdir+'plPlugMapA-'+head['name']+'.par'
+    if plugfile is None:
+        plugfile = plugdir+'plPlugMapA-'+head['name']+'.par'
     if os.path.exists(plugfile) is False:
         raise Exception(plugfile+' NOT FOUND')
     plugmap = yanny.yanny(plugfile)
     # Subtract the sky
-    subspec = skysub(spec,plugmap)
+    if exptype == 'OBJECT':
+        subspec = skysub(spec,plugmap)
+    else:
+        subspec = spec
     # Create the S/N catalog
     cat = snrcat(subspec,plugmap)
+    print('Mean S/N = %5.2f' % np.mean(cat['snr']))
+    if exptype != 'OBJECT':
+        cat['apogee_id'] = 'N/A'
+        cat['objtype'] = 'N/A'
+        blank = ['ra','dec','hmag']
+        for b in blank: cat[b] = 999999.
     # Fit line and get fiducial S/N
-    coefstr = snrhmag(cat,nreads,nframes,hfid=hfid)
-    # add some relevant columns
-    coefstr['framenum'] = framenum
-    coefstr['read'] = nreads
-    coefstr['exptype'] = head.get('EXPTYPE')
-    coefstr['ditherpos'] = head.get('DITHPIX')
-    # Print out the S/N values
-    print('S/N (H=%5.2f) = %5.2f (%3d reads)' % (hfid,coefstr['snr_fid'],nreads))
-    print('S/N (H=%5.2f) = %5.2f (prediction for %3d reads)' % (hfid,coefstr['snr_predict'],nframes))
+    if exptype=='OBJECT':
+        coefstr = snrhmag(cat,nreads,nframes,hfid=hfid)
+        # add some relevant columns
+        coefstr['framenum'] = framenum
+        coefstr['read'] = nreads
+        coefstr['exptype'] = head.get('EXPTYPE')
+        coefstr['ditherpos'] = head.get('DITHPIX')
+        # Print out the S/N values
+        print('S/N (H=%5.2f) = %5.2f (%3d reads)' % (hfid,coefstr['snr_fid'],nreads))
+        print('S/N (H=%5.2f) = %5.2f (prediction for %3d reads)' % (hfid,coefstr['snr_predict'],nframes))
+    else:
+        coefstr = None
 
     return frame, subspec, cat, coefstr
 
@@ -752,14 +768,18 @@ def writeresults(outfile, frame, sframe, cat, coefstr, compress=False):
     head.add_history("HDU0: Header only")
     head.add_history("HDU1: coefstr, S/N for fiducial Hmag")
     head.add_history("HDU2: cat, catalog of S/N values")
-    head.add_history("HDU3: image/err, numpy structured array")
-    head.add_history("HDU4: spec/err, numpy structured array")
+    head.add_history("HDU3: spec/err, numpy structured array")
+    head.add_history("HDU4: image/err, numpy structured array")
     fits.writeto(outfile,None,head,overwrite=True)
     hdulist = fits.open(outfile)
     # HDU1: Coef structure
-    hdu = fits.table_to_hdu(Table(coefstr))
-    hdu.header.add_history("APQUICK results for "+str(head['FRAMENUM']))
-    hdu.header.add_history("Final fiducial S/N values")
+    if coefstr is not None:
+          hdu = fits.table_to_hdu(Table(coefstr))
+          hdu.header.add_history("APQUICK results for "+str(head['FRAMENUM']))
+          hdu.header.add_history("Final fiducial S/N values")
+    else:
+          hdu = fits.PrimaryHDU(0)
+          hdu.header.add_history("No S/N results for non-OBJECT frame "+str(head['FRAMENUM']))
     hdulist.append(hdu)
     # HDU2: Catalog
     hdu = fits.table_to_hdu(cat)

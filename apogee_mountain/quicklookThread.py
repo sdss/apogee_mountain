@@ -17,8 +17,8 @@ from peewee import (Model, PostgresqlDatabase, FloatField,
 from playhouse.postgres_ext import ArrayField
 
 
-database = PostgresqlDatabase(None)
-
+database = PostgresqlDatabase('sdss5db', user='sdss', host='10.25.1.130')
+database.connect()
 
 class Quicklook(Model):
 
@@ -113,7 +113,7 @@ def do_getconfig(cmd, configid):
     pass
 
 
-def do_quicklook(args):
+def do_quicklook(args,plugfile):
     """ Run APOGEE quicklook on a new read."""
     # run apquick.py
 
@@ -135,17 +135,20 @@ def do_quicklook(args):
 
     try:
         # Run quicklook
-        frame, spec, cat, coefstr = apquick.runquick(framenum,lastread=readnum,hfid=hfid)
-        # Write information to the database
-        writedb(cat,coefstr,exposure_pk,'quicklook')
-        return True
+        frame, spec, cat, coefstr = apquick.runquick(framenum,lastread=readnum,hfid=hfid,plugfile=plugfile)
+        # Write information to the database, only for OBJECT exposures
+        head = fits.getheader(filename)
+        exptype = head.get('EXPTYPE')
+        if exptype == 'OBJECT':
+            writedb(cat,coefstr,exposure_pk,'quicklook')
+        return coefstr
     except:
         print('do_quicklook exception')
         traceback.print_exc()
-        return False
+        return None
 
 
-def do_quickred(args):
+def do_quickred(args,plugfile):
     """ Run APOGEE quicklook on completed exposure"""
     # run apquick.py
 
@@ -156,7 +159,7 @@ def do_quickred(args):
 
     try:
         # Run quicklook
-        frame, spec, cat, coefstr = apquick.runquick(framenum,hfid=hfid)
+        frame, spec, cat, coefstr = apquick.runquick(framenum,hfid=hfid,plugfile=plugfile)
 
         # Write to file
         mjd = getmjd(framenum)
@@ -166,16 +169,20 @@ def do_quickred(args):
         else:
             outdir = '/data/apogee/quickred/'
         if outdir.endswith('/') is False: outdir+='/'
-        outdir += str(mjd)   # add MJD
+        outdir += str(mjd)+'/'   # add MJD
+        if os.path.exists(outdir) is False: os.mkdir(outdir)
         outfile = outdir + ('apq-%8d.fits' % int(framenum))
         apquick.writeresults(outfile, frame, spec, cat, coefstr)
-        # Write information to the database
-        writedb(cat,coefstr,exposure_pk,'quickred')
-        return True
+        # Write information to the database, only for OBJECT exposures
+        head = fits.getheader(outfile)
+        exptype = head.get('EXPTYPE')
+        if exptype == 'OBJECT':
+            writedb(cat,coefstr,exposure_pk,'quickred')
+        return coefstr
     except:
         print('do_quickred exception')
         traceback.print_exc()
-        return False
+        return None
 
 
 def main(in_queue,reply_queue):
@@ -183,18 +190,27 @@ def main(in_queue,reply_queue):
 
     threadName = 'Quicklook'
 
-    import pdb; pdb.set_trace()
+    # Get apRaw directory
+    if config['apogee_mountain'].get('raw_dir') is not None:
+        rawdir = config['apogee_mountain'].get('raw_dir')
+    else:
+        rawdir = '/data/apogee/raw/'
+    if rawdir.endswith('/') is False: rawdir+='/'
+
+    plugfile = None
 
     while True:
         try:
-            #args = in_queue.get(block=True)
-            ## Get the command
-            #if type(args) is tuple:
-            #    msg = args[0]
-            #else:
-            #    msg = args
+            args = in_queue.get(block=True)
+            # Get the command
+            if type(args) is tuple:
+                msg = args[0]
+            else:
+                msg = args
+            msg = msg.upper()
 
-            args = ('UTR',38110011,10)
+            print('quicklookThread args: ',args)
+            #args = ('UTR',38110011,10)
 
             # Go through the command options
             if msg == 'PING':
@@ -206,30 +222,54 @@ def main(in_queue,reply_queue):
                 reply_queue.put('Exiting thread %s' % threadName)
                 return
 
+            elif msg == 'PLUGMAPINFO':
+                cmd, plate, fscan_mjd, fscan_id, plugfile = args 
+
             elif msg == 'CONFIG':
                 success = do_getconfig(args)
                 #checkFailure(msg.cmd, msg.replyQueue, cmdVar,
                 #             'Failed to get configuration information for %s.' % (msg.configid))
 
             elif msg == 'DITHERPOSITION':
-                pass
+                cmd, ditherpix, ditherpos = args
 
             elif msg == 'UTR':
-                coefstr = do_quicklook(args)
-                # Send SNR back to apogeeql
-                if coefstr is not None:
-                    reply_queue.put(('utrData',coefstr['framenum'][0],coefstr['read'][0],
-                                     coefstr['hmag_fid'][0],coefstr['snr_fid'][0]))
+                cmd, filename, exposure_pk, readnum, numReadsCommanded = args
+                head = fits.getheader(filename)
+                exptype = head.get('EXPTYPE')
+                # Only run quicklook on these exposure types
+                if exptype in ['OBJECT','QUARTZFLAT','DOMEFLAT','ARCLAMP','ASDAF']:
+                    # Run quicklook on every 6th read
+                    if readnum % 6 ==0:
+                        print('Running apquick')
+                        coefstr = do_quicklook(args,plugfile)
+                        # Send SNR back to apogeeql
+                        if coefstr is not None:
+                            reply_queue.put(('utrData',coefstr['framenum'][0],coefstr['read'][0],
+                                             coefstr['hmag_fid'][0],coefstr['snr_fid'][0]))
+                    else:
+                        print('Skipping apquick for read %d.  Waiting for next 6th read.' % readnum)
+                else:
+                    print('Not running quicklook on exptype = ',exptype)
 
             elif msg == 'UTRDONE':
-                coefstr = do_quickred(args)
-                # Send SNR back to apogeeql
-                if coefstr is not None:
-                    reply_queue.put(('utrData',coefstr['framenum'][0],coefstr['read'][0],
-                                     coefstr['hmag_fid'][0],coefstr['snr_fid'][0]))
+                cmd, framenum, mjd5, exposure_pk = args
+                firstfile = rawdir+'%d/apRaw-%s-001.fits' % (mjd5,framenum)
+                head = fits.getheader(firstfile)
+                exptype = head.get('EXPTYPE')
+                # Only run quicklook on these exposure types
+                if exptype in ['OBJECT','QUARTZFLAT','DOMEFLAT','ARCLAMP','ASDAF']:
+                    coefstr = do_quickred(args,plugfile)
+                    # Send SNR back to apogeeql
+                    if coefstr is not None:
+                        reply_queue.put(('utrData',coefstr['framenum'][0],coefstr['read'][0],
+                                         coefstr['hmag_fid'][0],coefstr['snr_fid'][0]))
+                else:
+                    print('Not running quicklook on exptype = ',exptype)
 
             elif msg == 'STATUS':
                 reply_queue.put('%s is alive' % threadName)
+
             else:
                 raise ValueError('Unknown message type %s' % msg)
         except:

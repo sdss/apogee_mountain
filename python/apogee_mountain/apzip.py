@@ -87,8 +87,10 @@ def apzip(files,delete=True,verbose=True):
         return
 
     # Check that "fpack" is available
-    out = subprocess.run(['which','fpack'],shell=False,capture_output=True)
-    if out.stdout.strip().decode()=='':
+    #out = subprocess.run(['which','fpack'],shell=False,capture_output=True)  # python 3
+    #if out.stdout.strip().decode()=='':
+    out = subprocess.check_output(['which','fpack'],shell=False)   # python 2
+    if out.strip()=='':
         print('FPACK not found')
         return
     #print('KLUDGE. SKIPPING FPACK CHECK FOR NOW!!!')
@@ -314,8 +316,9 @@ def apzip(files,delete=True,verbose=True):
     if os.path.exists(outfile_precmp+'.fz'): os.remove(outfile_precmp+'.fz')
     try:
         # -C suppresses checksum update
-        out = subprocess.run(['fpack','-C',outfile_precmp],shell=False,capture_output=True)
-        if out.stdout.strip().decode() != '':
+        #out = subprocess.run(['fpack','-C',outfile_precmp],shell=False,capture_output=True)  # python 2
+        out = subprocess.check_output(['fpack','-C',outfile_precmp],shell=False)  # python 2
+        if out.strip() != '':
             print('fpack error')
             print(out.stdout.strip().decode())
             if os.path.exists(outfile_precmp): os.remove(outfile_precmp)

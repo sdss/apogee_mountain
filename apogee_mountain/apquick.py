@@ -541,23 +541,23 @@ def snrhmag(cat,nreads,nframes,hfid=11.0):
     """
 
     # Linear fit to log(snr) vs. Hmag for ALL objects
-    gdall, = np.where( (cat['objtype'] != 'SKY') & (cat['hmag'] > 4) & (cat['hmag'] < 20) & (cat['snr'] > 0) & (cat['snr']>0))
+    gdall, = np.where( (cat['objtype'] != 'SKY') & (cat['hmag'] > 4) & (cat['hmag'] < 20) & (cat['snr'] > 0))
     if len(gdall)>2:
         coefall = np.polyfit(cat[gdall]['hmag'],np.log10(cat[gdall]['snr']),1)
     else:
         coefall = np.zeros(2,float)+np.nan
     # Linear fit to log(S/N) vs. H for 10<H<11.5
-    gd, = np.where( (cat['objtype'] != 'SKY') & (cat['hmag']>=10.0) & (cat['hmag']<=11.5) & (cat['snr'] > 0) & (cat['snr']>0))
+    gd, = np.where( (cat['objtype'] != 'SKY') & (cat['hmag']>=10.0) & (cat['hmag']<=11.5) & (cat['snr'] > 0))
     if len(gd)>2:
         coef = np.polyfit(cat[gd]['hmag'],np.log10(cat[gd]['snr']),1)
     else:
-        coe = np.zeros(2,float)+np.nan
+        coef = np.zeros(2,float)+np.nan
     if len(gd)>2:
         snr_fid = 10**np.polyval(coef,hfid)
     elif len(gdall)>2:
         snr_fid = 10**np.polyval(coefall,hfid)
     else:
-        snr_Fid = np.median(cat['snr'][gd])
+        snr_fid = np.mean(cat['snr'])
 
     # This is the full pipeline exposure-level S/N (altsn)
     #   copied from apogeereduce/qa/plotmag.pro
@@ -708,18 +708,26 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=11.0,plugfile=None):
         blank = ['ra','dec','hmag']
         for b in blank: cat[b] = 999999.
     # Fit line and get fiducial S/N
+    coefstr = snrhmag(cat,nreads,nframes,hfid=hfid)
+    # add some relevant columns
+    coefstr['framenum'] = framenum
+    coefstr['read'] = nreads
+    coefstr['exptype'] = head.get('EXPTYPE')
+    coefstr['ditherpos'] = head.get('DITHPIX')
     if exptype=='OBJECT':
-        coefstr = snrhmag(cat,nreads,nframes,hfid=hfid)
-        # add some relevant columns
-        coefstr['framenum'] = framenum
-        coefstr['read'] = nreads
-        coefstr['exptype'] = head.get('EXPTYPE')
-        coefstr['ditherpos'] = head.get('DITHPIX')
         # Print out the S/N values
         print('S/N (H=%5.2f) = %5.2f (%3d reads)' % (hfid,coefstr['snr_fid'],nreads))
         print('S/N (H=%5.2f) = %5.2f (prediction for %3d reads)' % (hfid,coefstr['snr_predict'],nframes))
     else:
-        coefstr = None
+        # set values to nan that don't make sense for non-object exposures
+        coefstr['hmag_fid'] = np.nan
+        coefstr['snr_fid'] = np.mean(cat['snr'])
+        coefstr['snr_fid_scale'] = np.nan
+        coefstr['logsnr_hmag_coef_all'] = np.nan
+        coefstr['logsnr_hmag_coef'] = np.nan
+        coefstr['zero'] = np.nan
+        coefstr['zeronorm'] = np.nan
+        print('Mean S/N = %5.2f' % coefstr['snr_fid'])
 
     return frame, subspec, cat, coefstr
 

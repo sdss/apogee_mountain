@@ -47,6 +47,7 @@ class Quickred(Model):
     snr_standard = FloatField()
     logsnr_hmag_coef = ArrayField(field_class=FloatField)
     dither_pixpos = FloatField()
+    dither_named = TextField()
     snr_source = TextField()
     hmag_standard = FloatField()
     snr_standard_scale = FloatField()
@@ -66,7 +67,7 @@ def getmjd(frame):
     return int(num)+55562
 
 
-def writedb(cat,coefstr,exposure_pk,tablename):
+def writedb(cat,coefstr,exposure_pk,tablename,dither_named='?'):
     """ Write quicklook information to the database."""
 
     if tablename == 'quicklook':
@@ -95,6 +96,7 @@ def writedb(cat,coefstr,exposure_pk,tablename):
                             readnum=coefstr['read'][0],
                             exptype=coefstr['exptype'][0],
                             dither_pixpos=coefstr['ditherpos'][0],
+                            dither_named=dither_named,
                             snr_source='quicklook',
                             hmag_standard=coefstr['hmag_fid'][0],
                             snr_standard_scale=coefstr['snr_fid_scale'][0],
@@ -124,7 +126,7 @@ def do_quicklook(args,plugfile):
     # where XXXX is the exposure number of that day
     # RRR is the UTR read number for this exposure
     # message is UTR, absolute_filename, exposure_pk, readnum, nreadsCommanded
-    cmd, filename, exposure_pk, readnum, numReadsCommanded = args
+    cmd, actor, filename, exposure_pk, readnum, numReadsCommanded = args
     basename = os.path.basename(filename)
     mjd5 = os.path.basename(os.path.dirname(filename))
     basesubs = basename.split('-')
@@ -134,51 +136,143 @@ def do_quicklook(args,plugfile):
     hfid = 11.0   # fiducial magnitude
 
     try:
-        # Run quicklook
-        frame, spec, cat, coefstr = apquick.runquick(framenum,lastread=readnum,hfid=hfid,plugfile=plugfile)
-        # Write information to the database, only for OBJECT exposures
         head = fits.getheader(filename)
         exptype = head.get('EXPTYPE')
-        if exptype == 'OBJECT':
-            writedb(cat,coefstr,exposure_pk,'quicklook')
-        return coefstr
+        # Only run quicklook on these exposure types
+        if exptype in ['OBJECT','QUARTZFLAT','DOMEFLAT','ARCLAMP','ASDAF']:
+            # Run quicklook on every 6th read
+            if readnum % 6 ==0:
+                print('Running apquick')
+                # Run apquick
+                frame, spec, cat, coefstr = apquick.runquick(framenum,lastread=readnum,hfid=hfid,plugfile=plugfile)
+                # Write information to the database, only for OBJECT exposures
+                if exptype == 'OBJECT':
+                    writedb(cat,coefstr,exposure_pk,'quicklook')
+
+                # Send SNR back to STUI
+
+                # form the string to return to the actor
+                # change the bits from 1=valid to 0=valid and 1=bad
+                # The status values in STR are 0-good, 1-bad
+                #validBits = ishft((wavelength_status eq 0),3)
+                #validBits += ishft((sky_status eq 0),2)
+                #validBits += ishft((dither_status eq 0),1)
+                #validBits += (fitsheader_status eq 0)
+                validBits = 0  # all good
+
+                snr_standard = coefstr['snr_fid'][0]
+                snr2_time_coef = [0.0, snr_standard**2/(readnum*10.6)]
+                snr2_time_recent_coef = snr2_time_coef
+
+                # Dummy values for now
+                dither_prevexp_measured = 0.0
+                dither_prevexp_header = 0.0
+                avg_waverange_diff = 0.0
+                expected_total_readnum = numReadsCommanded
+                delta_snr2_standard = 0.0
+                namedDitherPos = 'A'
+                
+                reply = 'utrData=%d,%d,%10.2f,%.4f,%.4f,%.4f,%.4f,0x%02x,%.2f,%.2f,%.2f,%.2f,%.2f,%d,%.2f,%s,%s' % \
+                         (int(framenum), int(readnum), coefstr['snr_fid'][0], snr2_time_coef[0],
+                          snr2_time_coef[1] * 10.6, snr2_time_recent_coef[0], 
+                          snr2_time_recent_coef[1] * 10.6, validBits, dither_prevexp_measured,
+                          dither_prevexp_header, avg_waverange_diff, 
+                          expected_total_readnum * 10.6, expected_total_readnum,
+                          numReadsCommanded, delta_snr2_standard, exptype,
+                          namedDitherPos)
+                print(reply)
+                actor.bcast.inform(reply)
+                #reply_queue.put(('utrData',coefstr['framenum'][0],coefstr['read'][0],
+                #                 coefstr['hmag_fid'][0],coefstr['snr_fid'][0]))
+                return coefstr
+            else:
+                print('Skipping apquick for read %d.  Waiting for next 6th read.' % readnum)
+                return None
+        else:
+            print('Not running quicklook on exptype = ',exptype)
+            return None
+
     except:
         print('do_quicklook exception')
         traceback.print_exc()
         return None
 
 
-def do_quickred(args,plugfile):
+def do_quickred(args,plugfile,rawdir,dither_named):
     """ Run APOGEE quicklook on completed exposure"""
     # run apquick.py
 
     # message is UTRDONE, framenum, mjd5, exposure_pk
-    cmd, framenum, mjd5, exposure_pk = args
+    cmd, actor, framenum, mjd5, exposure_pk = args
 
     hfid = 11.0  # fiducial magnitude
 
     try:
-        # Run quicklook
-        frame, spec, cat, coefstr = apquick.runquick(framenum,hfid=hfid,plugfile=plugfile)
-
-        # Write to file
-        mjd = getmjd(framenum)
-        # Get directory from the configuration settings
-        if config['apogee_mountain'].get('quickred_dir') is not None:
-            outdir = config['apogee_mountain'].get('quickred_dir')
-        else:
-            outdir = '/data/apogee/quickred/'
-        if outdir.endswith('/') is False: outdir+='/'
-        outdir += str(mjd)+'/'   # add MJD
-        if os.path.exists(outdir) is False: os.mkdir(outdir)
-        outfile = outdir + ('apq-%8d.fits' % int(framenum))
-        apquick.writeresults(outfile, frame, spec, cat, coefstr)
-        # Write information to the database, only for OBJECT exposures
-        head = fits.getheader(outfile)
+        firstfile = rawdir+'%d/apRaw-%s-001.fits' % (mjd5,framenum)
+        head = fits.getheader(firstfile)
         exptype = head.get('EXPTYPE')
-        if exptype == 'OBJECT':
-            writedb(cat,coefstr,exposure_pk,'quickred')
-        return coefstr
+        # Only run quicklook on these exposure types
+        if exptype in ['OBJECT','QUARTZFLAT','DOMEFLAT','ARCLAMP','ASDAF']:
+            # Run apquick
+            print('Running apquick on full exposure')
+            frame, spec, cat, coefstr = apquick.runquick(framenum,hfid=hfid,plugfile=plugfile)
+            # Write to file
+            mjd = getmjd(framenum)
+            # Get directory from the configuration settings
+            if config['apogee_mountain'].get('quickred_dir') is not None:
+                outdir = config['apogee_mountain'].get('quickred_dir')
+            else:
+                outdir = '/data/apogee/quickred/'
+            if outdir.endswith('/') is False: outdir+='/'
+            outdir += str(mjd)+'/'   # add MJD
+            if os.path.exists(outdir) is False: os.mkdir(outdir)
+            outfile = outdir + ('apq-%8d.fits' % int(framenum))
+            apquick.writeresults(outfile, frame, spec, cat, coefstr)
+            # Write information to the database, only for OBJECT exposures
+            head = fits.getheader(outfile)
+            exptype = head.get('EXPTYPE')
+            if exptype == 'OBJECT':
+                writedb(cat,coefstr,exposure_pk,'quickred',dither_named=dither_named)
+
+            # Send SNR back to STUI
+                
+            # form the string to return to the actor
+            # change the bits from 1=valid to 0=valid and 1=bad
+            # The status values in STR are 0-good, 1-bad
+            #validBits = ishft((wavelength_status eq 0),3)
+            #validBits += ishft((sky_status eq 0),2)
+            #validBits += ishft((dither_status eq 0),1)
+            #validBits += (fitsheader_status eq 0)
+            validBits = 0  # all good
+            
+            readnum = coefstr['read'][0]
+            numReadsCommanded = coefstr['read'][0]
+
+            snr_standard = coefstr['snr_fid'][0]
+            snr2_time_coef = [0.0, snr_standard**2/(readnum*10.6)]
+            snr2_time_recent_coef = snr2_time_coef
+            
+            # Dummy values for now
+            dither_prevexp_measured = 0.0
+            dither_prevexp_header = 0.0
+            avg_waverange_diff = 0.0
+            expected_total_readnum = numReadsCommanded
+            delta_snr2_standard = 0.0
+                
+            reply = 'utrData=%d,%d,%10.2f,%.4f,%.4f,%.4f,%.4f,0x%02x,%.2f,%.2f,%.2f,%.2f,%.2f,%d,%.2f,%s,%s' % \
+                     (int(framenum), int(readnum), coefstr['snr_fid'][0], snr2_time_coef[0],
+                      snr2_time_coef[1] * 10.6, snr2_time_recent_coef[0], 
+                      snr2_time_recent_coef[1] * 10.6, validBits, dither_prevexp_measured,
+                      dither_prevexp_header, avg_waverange_diff, 
+                      expected_total_readnum * 10.6, expected_total_readnum,
+                      numReadsCommanded, delta_snr2_standard, exptype,
+                      dither_named)
+            print(reply)
+            actor.bcast.inform(reply)
+            return coefstr
+        else:
+            print('Not running quickred on exptype = ',exptype)
+
     except:
         print('do_quickred exception')
         traceback.print_exc()
@@ -198,6 +292,7 @@ def main(in_queue,reply_queue):
     if rawdir.endswith('/') is False: rawdir+='/'
 
     plugfile = None
+    dither_named = '?'
 
     while True:
         try:
@@ -225,47 +320,17 @@ def main(in_queue,reply_queue):
             elif msg == 'PLUGMAPINFO':
                 cmd, plate, fscan_mjd, fscan_id, plugfile = args 
 
-            elif msg == 'CONFIG':
-                success = do_getconfig(args)
-                #checkFailure(msg.cmd, msg.replyQueue, cmdVar,
-                #             'Failed to get configuration information for %s.' % (msg.configid))
+            #elif msg == 'CONFIG':
+            #    success = do_getconfig(args)
 
             elif msg == 'DITHERPOSITION':
-                cmd, ditherpix, ditherpos = args
+                cmd, ditherpix, dither_named = args
 
             elif msg == 'UTR':
-                cmd, filename, exposure_pk, readnum, numReadsCommanded = args
-                head = fits.getheader(filename)
-                exptype = head.get('EXPTYPE')
-                # Only run quicklook on these exposure types
-                if exptype in ['OBJECT','QUARTZFLAT','DOMEFLAT','ARCLAMP','ASDAF']:
-                    # Run quicklook on every 6th read
-                    if readnum % 6 ==0:
-                        print('Running apquick')
-                        coefstr = do_quicklook(args,plugfile)
-                        # Send SNR back to apogeeql
-                        if coefstr is not None:
-                            reply_queue.put(('utrData',coefstr['framenum'][0],coefstr['read'][0],
-                                             coefstr['hmag_fid'][0],coefstr['snr_fid'][0]))
-                    else:
-                        print('Skipping apquick for read %d.  Waiting for next 6th read.' % readnum)
-                else:
-                    print('Not running quicklook on exptype = ',exptype)
+                coefstr = do_quicklook(args,plugfile)
 
             elif msg == 'UTRDONE':
-                cmd, framenum, mjd5, exposure_pk = args
-                firstfile = rawdir+'%d/apRaw-%s-001.fits' % (mjd5,framenum)
-                head = fits.getheader(firstfile)
-                exptype = head.get('EXPTYPE')
-                # Only run quicklook on these exposure types
-                if exptype in ['OBJECT','QUARTZFLAT','DOMEFLAT','ARCLAMP','ASDAF']:
-                    coefstr = do_quickred(args,plugfile)
-                    # Send SNR back to apogeeql
-                    if coefstr is not None:
-                        reply_queue.put(('utrData',coefstr['framenum'][0],coefstr['read'][0],
-                                         coefstr['hmag_fid'][0],coefstr['snr_fid'][0]))
-                else:
-                    print('Not running quicklook on exptype = ',exptype)
+                coefstr = do_quickred(args,plugfile,rawdir,dither_named)
 
             elif msg == 'STATUS':
                 reply_queue.put('%s is alive' % threadName)

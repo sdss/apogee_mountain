@@ -255,7 +255,7 @@ def bundle(framenum,indir=None,outdir=None,compress=False,clobber=True,outfiles=
 
         # Chip b, GREEN
         #---------------
-        im2 = im[:,npix:2*npix-1]
+        im2 = im[:,npix:2*npix]
         # Add the 5th output, 3rd column
         #  the reference readout direction is already left-to-right
         if xsize==2560:
@@ -272,7 +272,7 @@ def bundle(framenum,indir=None,outdir=None,compress=False,clobber=True,outfiles=
 
         # Chip c, BLUE
         #--------------
-        im3 = im[:,2*npix:3*npix-1]
+        im3 = im[:,2*npix:3*npix]
         # Add the 5th output, 2nd column
         #  need to flip in X-direction so all three chips
         #  have the reference reading out left-to-right (--->)

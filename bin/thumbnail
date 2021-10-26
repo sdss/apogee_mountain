@@ -1,0 +1,86 @@
+#!/usr/bin/env python
+
+# Make thumbnail PNG of an APOGEE 2D exposure using CDR
+
+# D. Nidever 10/25/21
+
+import os
+import numpy as np
+from glob import glob
+import subprocess
+from apogee_mountain import apqbundle,apzip
+from argparse import ArgumentParser
+import matplotlib.pyplot as plt
+import matplotlib
+
+def num2mjd(expnum):
+    """ Convert exposure number to MJD."""
+    num = (int(expnum) - int(expnum)%10000 ) / 10000
+    return(int(num)+55562) )
+
+def thumbnail(expnum):
+    """ Make a thumbnail for a single APOGEE exposure using CDR."""
+
+    rawdir = '/data/apogee/raw/'
+    mjd = num2mjd(expnum)
+    files = glob(rawdir+str(mjd)+'/apRaw-%8d-???.fits' % (expnum))
+    nfiles = len(files)
+    if nfiles==0:
+        print('No apRaw files for '+str(expnum))
+    si = np.argsort(files)
+
+    # Load 2nd image
+    im1,head1 = fits.getdata(rawdir+str(mjd)+'/apRaw-%8d-002.fits' % (expnum)),header=True)
+    im1 = im1.astype(int)
+    im1 = im1[0:3*2048,:]  # trim
+
+    # Load last image
+    im2,head2 = fits.getdata(lastfile,header=True)
+    im2 = im2.astype(im2)
+    im2 = im2[0:3*2048,:]  # trim
+
+    # CDR
+    im = im2-im1
+
+    # Rebin
+    newsh = (im.shape[0]//8,im.shape[1]//8)
+    shape = (newsh[0], im.shape[0] // newsh[0],
+             newsh[1], im.shape[1] // newsh[1])
+    smim = im.reshape(shape).mean(-1).mean(1)
+
+
+    # Make image
+    matplotlib.use('Agg')
+    figfile = rawdir+str(mjd)+'/apRaw-'+str(expnum)+'_thumb.png'
+    plt.imshow(smim,origin='lower')
+    plt.xlabel('X')
+    plt.ylabel('Y')
+    plt.title(str(expnum))
+    plt.savefig(figfile,bbox_inches='tight')
+    plt.close(fig)
+
+
+# Main command-line program
+if __name__ == "__main__":
+    parser = ArgumentParser(description='Make thumbnailds of APOGEE exposures')
+    parser.add_argument('expnum', type=str, nargs='+', help='Exposure numbers')
+    args = parser.parse_args()
+
+    expnum = args.expnum
+    # look for ranges
+    numarr = []
+    for num in numarr:
+        if num.find('-')>-1:
+            narr = num.split('-')
+            num0 = marr[0]
+            num1 = marr[1]
+            numrange = np.arange(int(num0),int(num1)+1)
+            numarr += list(mjdrange)
+        else:
+            numarr.append(num)
+    numarr = list(np.unique(np.array(numarr)))
+    print('Making thumbnails for '+str(len(numarr))+' exposures')
+
+    # exposure loop
+    for num in numarr:
+        thumbnail(num)

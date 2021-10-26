@@ -38,7 +38,7 @@ def getmjd(frame) :
     num = (int(frame) - int(frame)%10000 ) / 10000
     return int(num)+55562
 
-def bundle(framenum,indir=None,outdir=None,compress=False,clobber=True,outfiles=None):
+def bundle(framenum,indir=None,outdir=None,compress=False,clobber=True):
     """This bundles the raw APOGEE frames and optionally compresses them.
 
     The data will be output in this format:

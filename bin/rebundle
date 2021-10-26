@@ -1,0 +1,53 @@
+#!/usr/bin/env python
+
+import os
+import numpy as np
+from glob import glob
+import subprocess
+from apogee_mountain import apqbundle,apzip
+from argparse import ArgumentParser
+
+# Main command-line program
+if __name__ == "__main__":
+    parser = ArgumentParser(description='Run Doppler fitting on spectra')
+    parser.add_argument('mjd', type=str, nargs='+', help='MJDs to run')
+    args = parser.parse_args()
+
+    mjd = args.mjd
+    # look for ranges
+    mjdarr = []
+    for m in mjd:
+        if m.find('-')>-1:
+            marr = m.split('-')
+            mjd0 = marr[0]
+            mjd1 = marr[1]
+            mjdrange = np.arange(int(mjd0),int(mjd1)+1)
+            mjdarr += list(mjdrange)
+        else:
+            mjdarr.append(m)
+    mjdarr = list(np.unique(np.array(mjdarr)))
+    print('Rebundling exposures for '+str(len(mjdarr))+' nights')
+
+    rawdir = '/data/apogee/raw/'
+    archive_dir = '/data/apogee/archive/'
+
+    # MJD loop
+    for mjd in mjdarr:
+        mjd = str(mjd)
+        files = glob(rawdir+'/'+mjd+'/apRaw-*-001.fits')
+        nfiles = len(files)
+        frames = [os.path.basename(f)[6:14] for f in files]
+        print(' ')
+        print('----------------------')
+        print(str(len(frames))+' exposures for MJD='+mjd)
+        print('----------------------')
+        print(' ')
+
+        # Frame loop, bundle and compress
+        for f in frames:
+            out = apqbundle.bundle(f)
+            apzip.apzip(out)
+
+        # Recreate the md5sum file
+        print('Recreating md5sum file')
+        out = subprocess.call(['md5sumdir',mjd])

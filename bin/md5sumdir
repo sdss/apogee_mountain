@@ -1,0 +1,6 @@
+#!/bin/bash
+cd /data/apogee/archive/
+cd $1
+echo "Making md5sum file for $1"
+\rm $1.md5sum >& /dev/null
+md5sum * > $1.md5sum

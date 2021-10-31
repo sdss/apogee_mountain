@@ -31,6 +31,7 @@ import warnings
 from astropy.io import fits
 from astropy.table import Table, Column
 from glob import glob
+from scipy.signal import medfilt
 #from apogee_drp.utils import yanny, apload
 #from sdss_access.path import path
 from . import config  # get loaded config values 
@@ -109,6 +110,39 @@ class SpecFrame:
         self.err = err
         self.head = head
         self.framenum = framenum
+
+def refcorrsub(image,ref):
+    # refsub subtracts the reference array from each quadrant with proper flipping    
+    revref = np.flip(ref,axis=1)
+    image[:,0:512] -= ref
+    image[:,512:1024] -= revref
+    image[:,1024:1536] -= ref
+    image[:,1536:2048] -= revref
+    return image
+        
+def refcorr(image):
+    """ Apply reference pixel correction to an apRaw APOGEE image."""
+
+    # The RAW images:
+    # Basic orientation is long wavelengths on the left, shorter to the
+    # right (higher column number).  readout direction is:
+    #         Red                       Green                 Blue           WG RefB RefG RefR
+    #|---->|<----|--->|<----||---->|<----|--->|<----||---->|<----|--->|<----||---->|<----|--->|<----|
+
+    image = image.astype(int)
+    
+    # Chip loop
+    for i in range(3):
+        im = image[:,2048*i:2048*(i+1)]
+        ref = image[:,6144+(3-i)*512:6144+(3-i+1)*512]
+        if i==0 or i==2:
+            ref = np.flip(ref,axis=1)  # flip X-direction
+        # Reference subtraction
+        im = refcorrsub(im,ref)
+        # Stick it back in the array
+        image[:,2048*i:2048*(i+1)] = im
+
+    return image
 
 
 # Load the frames
@@ -193,6 +227,7 @@ def loadframes(rawdir,framenum,nfowler=2,chip=2,lastread=None):
         imfile = files[i+1]
         num = readnum[i+1]
         im,head = fits.getdata(imfile,header=True)
+        im = refcorr(im)  # apply reference correction
         if chip is not None:
             im = im[:,(chip-1)*2048:chip*2048]
         frame = Frame(imfile,head,im,framenum,num)
@@ -203,6 +238,7 @@ def loadframes(rawdir,framenum,nfowler=2,chip=2,lastread=None):
         imfile = files[nfiles-nfowler_use+i]
         num = readnum[nfiles-nfowler_use+i]
         im,head = fits.getdata(imfile,header=True)
+        im = refcorr(im)  # apply reference correction        
         if chip is not None:
             im = im[:,(chip-1)*2048:chip*2048]
         frame = Frame(imfile,head,im,framenum,num)
@@ -333,7 +369,36 @@ def noisemodel(im,nreads,noise,gain):
 
     return err
 
+def bpmfix(frame,bpm):
+    """ Fix bad pixels."""
 
+    # Replace them with averages of the neighboring pixels
+    bad = (bpm>0)
+    nbpm = np.sum(bad)
+    if nbpm>0:
+        nei = np.zeros((nbpm,8),float)
+        neimask = np.zeros((nbpm,8),bool)
+        ind1,ind2 = np.where(bad)
+        ind1p = ind1+1
+        ind1p[ind1p>2047] = 0
+        ind2p = ind2+1
+        ind2p[ind2p>2047] = 0
+        nei[:,0] = frame.im[ind1-1,ind2-1]
+        nei[:,1] = frame.im[ind1,ind2-1]        
+        nei[:,2] = frame.im[ind1p,ind2-1]        
+        nei[:,3] = frame.im[ind1-1,ind2]
+        nei[:,4] = frame.im[ind1p,ind2]
+        nei[:,5] = frame.im[ind1-1,ind2p]
+        nei[:,6] = frame.im[ind1,ind2p]
+        nei[:,7] = frame.im[ind1p,ind2p]        
+        new = np.median(nei,axis=1)        
+        frame.im[ind1,ind2] = new
+        
+    frame.err[bad] = 1e30
+    frame.head['HISTORY'] = str(nbpm)+' bad pixels masked out'
+
+    return frame
+    
 # Boxcar extract fibers
 def boxextract(frame,tracestr,fibers=None,xlo=0,xhi=None):
     """This function performs boxcar extraction on a 2D image.
@@ -475,12 +540,14 @@ def snrcat(spec,plugmap):
 
     """
 
+    nfibers,npix = spec.flux.shape
+    
     dtype = np.dtype([('apogee_id',np.str,30),('ra',np.float64),('dec',np.float64),('hmag',np.float),('objtype',np.str,30),
                       ('fiberid',np.int),('fiberindex',np.int),('flux',np.float),('err',np.float),('snr',np.float)])
-    cat = np.zeros(300,dtype=dtype)
+    cat = np.zeros(nfibers,dtype=dtype)
 
     # Load the spectral data
-    cat['fiberindex'] = np.arange(300)
+    cat['fiberindex'] = np.arange(nfibers)
     cat['flux'] = np.median(spec.flux,axis=1)
     cat['err'] = np.median(spec.err,axis=1)
     err = cat['err']
@@ -650,10 +717,11 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=11.0,plugfile=None):
     if config['apogee_mountain'].get('redux_dir') is not None:
         redux_dir = config['apogee_mountain'].get('redux_dir')
     else:
-        redux_dir = '/data/apogee/redux/'
+        redux_dir = '/data/apogee/spectro/redux/'
     caldir = redux_dir+'cal/'
     psfdir = caldir+'psf/'
     detdir = caldir+'detector/'
+    bpmdir = caldir+'bpm/'    
     # plugmap/configuration directory
     if config['apogee_mountain'].get('plugmap_dir') is not None:
         plugdir = config['apogee_mountain'].get('plugmap_dir')
@@ -676,17 +744,25 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=11.0,plugfile=None):
     rdnoiseim = fits.getdata(detfiles[-1],1)
     rdnoise = np.median(rdnoiseim)
     gainim = fits.getdata(detfiles[-1],2)
-    gain = np.median(gainim)
+    gain = np.median(gainim)    
     # Generate the noise image
     err = noisemodel(im,nreads,rdnoise,gain)
     frame = Frame("",head,im,framenum,0)
     frame.err = err
     frame.head['FRAMENUM'] = framenum
+    # Use bad pixel mask
+    bpmfiles = glob(bpmdir+'/apBPM-b-????????.fits')
+    bpmfiles = np.sort(bpmfiles)
+    print('Using '+bpmfiles[-1])
+    bpm = fits.getdata(bpmfiles[-1],1)
+    frame = bpmfix(frame,bpm)
     # Load the trace information
     psffiles = np.sort(glob(psfdir+'/apPSF-b-????????.fits'))
     print('Using '+psffiles[-1])
     tracestr = Table.read(psffiles[-1],1)
     # Boxcar extract the fibers
+    frame.head['DETFILE'] = detfiles[-1]    
+    frame.head['PSFFILE'] = psffiles[-1]
     spec = boxextract(frame,tracestr,xlo=950,xhi=1000)
     # Load the plugmap file
     if plugfile is None:
@@ -694,6 +770,7 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=11.0,plugfile=None):
     if os.path.exists(plugfile) is False:
         raise Exception(plugfile+' NOT FOUND')
     plugmap = yanny.yanny(plugfile)
+    frame.head['PLUGFILE'] = plugfile
     # Subtract the sky
     if exptype == 'OBJECT':
         subspec = skysub(spec,plugmap)

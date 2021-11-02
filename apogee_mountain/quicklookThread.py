@@ -9,7 +9,7 @@ import os
 import traceback
 import threading
 from astropy.io import fits
-from . import apquick
+from . import apquick,thumbnail
 from . import config  # import the loaded config
 
 from peewee import (Model, PostgresqlDatabase, FloatField,
@@ -51,10 +51,10 @@ class Quickred(Model):
     snr_source = TextField()
     hmag_standard = FloatField()
     snr_standard_scale = FloatField()
-    snr_predict = FloatField()
+    #snr_predict = FloatField()
     logsnr_hmag_coef_all = ArrayField(field_class=FloatField)
     zeropt = FloatField()
-
+    
     class Meta:
         database = database
         schema = 'opsdb'
@@ -215,7 +215,7 @@ def do_quickred(args,plugfile,rawdir,dither_named):
         if exptype in ['OBJECT','QUARTZFLAT','DOMEFLAT','ARCLAMP','ASDAF']:
             # Run apquick
             print('Running apquick on full exposure')
-            frame, spec, cat, coefstr = apquick.runquick(framenum,hfid=hfid,plugfile=plugfile)
+            frame, spec, cat, coefstr = apquick.runquick(framenum,hfid=hfid,plugfile=plugfile,ncol=2048)
             # Write to file
             mjd = getmjd(framenum)
             # Get directory from the configuration settings
@@ -233,6 +233,9 @@ def do_quickred(args,plugfile,rawdir,dither_named):
             exptype = head.get('EXPTYPE')
             if exptype == 'OBJECT':
                 writedb(cat,coefstr,exposure_pk,'quickred',dither_named=dither_named)
+
+            # Make thumbnail
+            thumbnail.thumbnail(framenum,ext='png')
 
             # Send SNR back to STUI
                 

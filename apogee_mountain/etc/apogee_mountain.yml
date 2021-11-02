@@ -7,7 +7,7 @@
 apogee_mountain:
   raw_dir: /data/apogee/raw/
   plugmap_dir: /data/apogee/plugmaps/
-  redux_dir: /data/apogee/redux/
+  redux_dir: /data/apogee/spectro/redux/
   quickred_dir: /data/apogee/quickred/
   archive_dir: /data/apogee/archive/
 

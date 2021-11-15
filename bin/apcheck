@@ -1,0 +1,12 @@
+#!/bin/bash
+#source /home/sdss3/products/eups/bin/setups.csh
+printenv PATH
+source /home/sdss4/products/eups/bin/setups.sh
+setup -v apgquicklook trunk
+printenv PATH
+idl << endidl
+  apcheck,/today,/all,/nomd5
+  apcheck,/today,/all,/do1m,/nomd5
+  apcheck,/today,/all
+  apcheck,/today,/all,/do1m
+endidl

@@ -1,4 +1,4 @@
-__all__ = ["apquick","apqbundle","quicklookThread","bundleThread"]
+__all__ = ["apquick","apqbundle","quicklookThread","bundleThread","apcheck"]
 __version__ = '1.0.0'
 
 import os

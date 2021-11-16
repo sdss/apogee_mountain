@@ -241,8 +241,7 @@ def apcheck(mjd=None,today=None,clobber=True,nomd5=False,doall=False,copyplug=Fa
     outdir = load('R',num=mjd2day(mjd)*10000,chip='a')
     if os.path.exists(outdir)==False:
         os.mkdir(outdir)
-    openw,1,outdir+cmjd+'.dummy'
-    close,1
+    writelines(str(mjd)+'.dummy','')
 
     # Input directory for annotated frames
     icsdir = '/data-ics/%04d/' % mjd2day(mjd)
@@ -254,121 +253,130 @@ def apcheck(mjd=None,today=None,clobber=True,nomd5=False,doall=False,copyplug=Fa
     if os.path.exists(rawdir)==False:
         os.mkdir(rawdir)
 
-    condition=1
-    while (condition) do begin
-    if not keyword_set(loop) then condition=0
+    condition = 1
+    while (condition):
+        if loop==False: condition=0
 
-    # check for complete list of annotated frames
-    print('icsdir: ', icsdir)
-    files = glob(icsdir+'*.fits')
-    if len(files)==0 and force==False:
-        mkmd5sum(mjd,outdir)
+        # check for complete list of annotated frames
+        print('icsdir: ', icsdir)
+        files = glob(icsdir+'*.fits')
+        if len(files)==0 and force==False:
+            mkmd5sum(mjd,outdir)
+            return
 
-    file_delete,outdir+cmjd+'.dummy'
-    openw,1,rawdir+'/missingannotated'
-    openw,2,outdir+'/'+cmjd+'.missingannotated'
-    for i=0,n_elements(files)-1 do begin
-    if not file_test(rawdir+file_basename(files[i])) then begin
-    printf,1,files[i]
-    printf,2,files[i]
-    endif
-    endfor
-    close,1
-    close,2
+        os.remove(outdir+str(mjd)+'.dummy')
+        fraw = open(rawdir+'/missingannotated','w')
+        fanot = open(outdir+'/'+str(mjd)+'.missingannotated','w')
+        #openw,1,rawdir+'/missingannotated'
+        #openw,2,outdir+'/'+cmjd+'.missingannotated'
+        for i in range(len(files)):
+            if os.path.exists(rawdir+os.path.basename(files[i]))==False:
+                fraw.write(files[i])
+                fanot.write(files[i])                
+        fraw.close()
+        fanot.close()
 
-    # find all files with the first read if /all is specified
-    # find only files older than 30 minutes otherwise
-    print('rawdir: ', rawdir)
-    if doall:
-        files = glob(rawdir+'*-001.fits')
-    elif file is not None:
-        file = glob(rawdir+'*Raw-'+file+'-001.fits')
-    else:
-        # capture output
-        files = subprocess.run(['find',rawdir,'-name','\*-001.fits','-mmin','+30'])
-        #spawn,'find '+rawdir+' -name \*-001.fits -mmin +30',files
+        # find all files with the first read if /all is specified
+        # find only files older than 30 minutes otherwise
+        print('rawdir: ', rawdir)
+        if doall:
+            files = glob(rawdir+'*-001.fits')
+        elif fil is not None:
+            files = glob(rawdir+'*Raw-'+fil+'-001.fits')
+        else:
+            # capture output
+            files = subprocess.run(['find',rawdir,'-name','\*-001.fits','-mmin','+30'],capture_output=True)
+            #spawn,'find '+rawdir+' -name \*-001.fits -mmin +30',files
 
-    platenames = strarr(n_elements(files))
-    openw,1,rawdir+'/missingbundled'
-    openw,2,outdir+'/'+cmjd+'.missingbundled'
-    for i=0,n_elements(files)-1 do begin
-    if files[i] ne '' then begin
-    # parse out filenumber
-    name=file_basename(files[i])
-    words=strsplit(name,'-',/extract)
-    filenumber=words[1]
-    # if .apz file exists, assume all is already done OK (unless /clobber specified)
-    # otherwise, run quickred
-    outfiles=apogee_filename('R',num=filenumber,chip=['a','b','c'])
-    if file_test(outfiles[0]) eq 0 or $
-    file_test(outfiles[1]) eq 0 or $
-    file_test(outfiles[2]) eq 0 or $
-    keyword_set(clobber) then begin
-    printf,1,file_basename(files[i])
-    printf,2,file_basename(files[i])
-    if not file_test(outdir,/dir) then file_mkdir,outdir
-    APQBUNDLE,filenumber,indir=rawdir,outdir=outdir,error=bundle_error,/clobber
-    #cubefiles = outdir+'apR-'+['a','b','c']+'-'+filenumber+'.fits'
-    cubefiles = outdir+file_basename(outfiles,'.apz')+'.fits'
-    apzip,cubefiles
-    FILE_DELETE,cubefiles,/verbose,/allow
-    endif else print,' done ',outfiles
-
-    # get header for PLATE id of this file
-    if file_test(outfiles[2]) then begin
-    head=headfits(outfiles[2],exten=1)
-    #platelist[i]=sxpar(head,'PLATEID')
-    platenames[i]=sxpar(head,'NAME')
-    endif
-    endif
-    endfor
-    close,1
-    close,2
-
-    spawn,'df /data-ics /data-ql /data',dfdata
-    openw,1,rawdir+'/df'
-    #openw,2,outdir+'/'+cmjd+'.df'
-    printf,1,dfdata
-    #printf,2,dfdata
-    close,1
-    #close,2
-
-    # with /copyplug, copy over the plates used on this night
-    if keyword_set(copyplug):
-        plates=platenames[uniq(platenames,sort(platenames))]
-        for iplate=0,n_elements(plates)-1:
-            pdate=strsplit(file_basename(plates[iplate]),'-',/extract)
-            if n_elements(pdate) gt 1:
-                date=pdate[1]
-                print,'/scan/'+date+'/'+'plPlugMapM-'+plates[iplate]+'.par'
-                if file_test('/scan/'+date+'/'+'plPlugMapM-'+plates[iplate]+'.par'):
-                    file_copy,'/scan/'+date+'/'+'plPlugMapM-'+plates[iplate]+'.par',outdir,/overwrite
-                    file_chmod,outdir+'plPlugMapM-'+plates[iplate]+'.par',/g_write
-                if file_test ('/data-ql/plugmaps/plPlugMapA-'+plates[iplate]+'.par'):
-                    file_copy,'/data-ql/plugmaps/plPlugMapA-'+plates[iplate]+'.par',outdir,/overwrite
-                    file_chmod,outdir+'plPlugMapA-'+plates[iplate]+'.par',/g_write
-
-    # move quickred files
-    reddir='/data/apogee/quickred/'+cmjd+'/'
-    if keyword_set(all) then spawn,'mv '+outdir+'/ap?D*.fits* '+reddir
-
-    # make HTML log using apglist
-    if not keyword_set(nolog):
-        mkhtml()
+        platenames = strarr(n_elements(files))
+        fmiss1 = open(rawdir+'/missingbundled','w')
+        fmiss2 = open(outdir+'/'+str(mjd+)'.missingbundled','w')
+        #openw,1,rawdir+'/missingbundled'
+        #openw,2,outdir+'/'+cmjd+'.missingbundled'
+        for i in range(len(files)):
+            if files[i]=='':
+                # parse out filenumber
+                name = os.path.basename(files[i])
+                words = name.split('-')
+                filenumber = words[1]
+                # if .apz file exists, assume all is already done OK (unless /clobber specified)
+                # otherwise, run quickred
+                outfiles = load('R',num=filenumber,chip=['a','b','c'])
+                #outfiles = apogee_filename('R',num=filenumber,chip=['a','b','c'])
+                ex = [os.path.exists(o) for o in outfiles]
+                if np.sum(ex) != 3 or clobber:
+                    fmiss1.write(os.path.basename(files[i]))
+                    fmiss2.write(os.path.basename(files[i]))                    
+                if os.path.exists(outdir)==False:
+                    os.mkdir(outdir)
+                APQBUNDLE,filenumber,indir=rawdir,outdir=outdir,error=bundle_error,/clobber
+                cubefiles = outdir+os.path.basename(outfiles).replace('.apz','.fits')
+                #cubefiles = outdir+file_basename(outfiles,'.apz')+'.fits'
+                apzip,cubefiles
+                for c in cubfiles:
+                    if os.path.exists(c): os.remove(c)
+                #FILE_DELETE,cubefiles,/verbose,/allow
+            else:
+                print(' done ',outfiles)
 
 
-    if condition eq 1 then wait,loop
-    endwhile
+        # Get header for PLATE id of this file
+        if os.path.exists(outfiles[2]):
+            head = fits.getheader(outfiles[2],1)
+            #platelist[i]=sxpar(head,'PLATEID')
+            platenames[i]=sxpar(head,'NAME')
+        endif
+        endif
+        endfor
+        fmiss1.close()
+        fmiss2.close()
+
+        spawn,'df /data-ics /data-ql /data',dfdata
+        openw,1,rawdir+'/df'
+        #openw,2,outdir+'/'+cmjd+'.df'
+        printf,1,dfdata
+        #printf,2,dfdata
+        close,1
+        #close,2
+
+        # with /copyplug, copy over the plates used on this night
+        if keyword_set(copyplug):
+            plates = platenames[uniq(platenames,sort(platenames))]
+            for iplate = 0,n_elements(plates)-1:
+                pdate = strsplit(file_basename(plates[iplate]),'-',/extract)
+                if n_elements(pdate) gt 1:
+                    date = pdate[1]
+                    print,'/scan/'+date+'/'+'plPlugMapM-'+plates[iplate]+'.par'
+                    if file_test('/scan/'+date+'/'+'plPlugMapM-'+plates[iplate]+'.par'):
+                        file_copy,'/scan/'+date+'/'+'plPlugMapM-'+plates[iplate]+'.par',outdir,/overwrite
+                        file_chmod,outdir+'plPlugMapM-'+plates[iplate]+'.par',/g_write
+                    if file_test ('/data-ql/plugmaps/plPlugMapA-'+plates[iplate]+'.par'):
+                        file_copy,'/data-ql/plugmaps/plPlugMapA-'+plates[iplate]+'.par',outdir,/overwrite
+                        file_chmod,outdir+'plPlugMapA-'+plates[iplate]+'.par',/g_write
+
+        # move quickred files
+        reddir = '/data/apogee/quickred/'+str(mjd)+'/'
+        if doall:
+            shutil.movefile(outdir+'/ap?D*.fits*',reddir)
+        #if keyword_set(all) then spawn,'mv '+outdir+'/ap?D*.fits* '+reddir
+        
+        # make HTML log using apglist
+        if not keyword_set(nolog):
+            mkhtml()
+
+
+        if condition==1:
+            time.sleep(loop)
 
     # remove any files from failed bundling
-    files=file_search(outdir+'apzip.*')
-    if n_elements(files) gt 0 and files[0] ne '' then file_delete,files
+    files = glob(outdir+'apzip.*')
+    if len(files)>0 and files[0]!='':
+        for f in files:
+            os.remove(f)
 
-
-
-
-def apglist(inp=None,fields=['DATE-OBS','NREAD','FILENAME','COMMENT'],o
-            utname=None,mjd=None,comfile=None):
+            
+def apglist(inp=None,fields=['DATE-OBS','NREAD','FILENAME','COMMENT'],
+            outname=None,mjd=None,comfile=None):
     """
 
     This program lists important header parameters for APOGEE data
@@ -455,11 +463,13 @@ def apglist(inp=None,fields=['DATE-OBS','NREAD','FILENAME','COMMENT'],o
                'EXPTIME':'%-10.2f','ORIGNAME':'%-25s','FILENAME':'%-20s','FILTER':'%-10s',
                'FILTER1':'%-10s','EXPTYPE':'%-14s','PLATEID':'%-10s','LAMPQRTZ':'%-1d',
                'LAMPTHAR':'%-1d','LAMPUNE':'%-1d','COMMENT':'%-60s'}
+    fmtarr = []
     for j in range(nfields):
         if fields[j] in fmtdict.keys():
             fmt = fmtdict[fields[j]]
         else:
             fmt = '%-10s'
+        fmtarr.append(fmt)
         # Get the number of characters
         fmtlen = len(fmt)
         flen = fmt[3:fmtlen-3]
@@ -472,7 +482,7 @@ def apglist(inp=None,fields=['DATE-OBS','NREAD','FILENAME','COMMENT'],o
         headline += 'A-'+str(flen) % fline
         #headline += string(fline,format='(A-'+strtrim(len,2)+')')
         fhtml.write('<TD>'+fline)
-
+        
     headlen = len(headline)
     f.write(headlen*'-')
     f.write(headline)
@@ -488,98 +498,94 @@ def apglist(inp=None,fields=['DATE-OBS','NREAD','FILENAME','COMMENT'],o
         else:
             num_exten = 0
 
-        head  = fits.getheader(files[i],num_exten)
-        head1  = fits.getheader(files[i],num_exten+1)        
+        head = fits.getheader(files[i],num_exten)
+        head1 = fits.getheader(files[i],num_exten+1)        
         base = os.path.basename(files[i])
-
-        line = ('%4d' % i+1) + ' '+
-        line = string(i+1,format='(I-4)')+' '+string(base,format='(A-'+strtrim(max(lenbases)+2,2)+')')
-
+        line = ('%-4d %-'+str(np.max(np.array(lenbases))+2)+'s' % (i+1,base))
+        #line = string(i+1,format='(I-4)')+' '+string(base,format='(A-'+strtrim(max(lenbases)+2,2)+')')
         basecomponents = base.split('-')
-        
-        apid=file_basename(basecomponents[2],'.apz')
-        apnum = 0
-        reads,apid,apnum
+        apid = os.path.basename(basecomponents[2])
+        if apid.endswith('.apz'):  # trim off .apz extension
+            apid = apid[:-4]
+        apnum = apid.astype(int)
         apnum = apnum % 1000
 
-  # Add pre-exposure comment if provided
-  kcom = -1
-  if ncom>0:
-    kcom, = np.where(icom==apnum)
-    for kk in range(len(kcom)):
-        if kcom[kk]>=0:
-            if scomment[kcom[kk]]=='-':
-                printf,htmlunit,'<TR><TD COLSPAN=',nfields+1,' BGCOLOR=lightyellow>'+comment[kcom[kk]]
-  printf,htmlunit,'<TR><TD>'+apid
-
-  # Loop over the fields/keywords to print out
-  for j in range(nfields):
-    catch,error_status
-    if error_status ne 0 then j=j+1
-    value = sxpar(head,fields[j],count=count)
-
-    # Get DATE-OBS from first read
-    if fields[j]=='DATE-OBS':
-      value = sxpar(head1,fields[j],count=count)
-      comp = strsplit(value,'T',/extract)
-      value = comp[1]
-
-    # Get airmass from SECZ, or ARMASS if SECZ doesn't exist
-    if fields[j]=='SECZ':
-      value = sxpar(head1,'ALT',count=count)
-      sz = size(value)
-      if count gt 0 and (sz[1] eq 4 or sz[1] eq 5) then $
-        value = 1./cos((90-value)*3.14159/180.) $
-      else:
-        value = sxpar(head1,'ARMASS',count=count)
-        if count eq 0 then value=''
-
-    if fields[j]=='OBSCMNT':
-        value=sxpar(head1,fields[j],count=count)
-      if value==oldcommene:
-          value = ''
-      else:
-        oldcomment = value
-
-    if count==0:
-        value=''
-
-    # Trim .fits from FILENAME
-    if fields[j]=='FILENAME':
-        value = os.path.basename(value,'.fits')
-
-    # sxpar has problems with the COMMENT keyword
-    # because it interprets it like a HISTORY line
-    if fields[j]=='COMMENT':
-        ind_comment = where(strmid(head,0,9) eq 'COMMENT =',count)
-        if count>0:
-            txt = strmid(head[ind_comment],9)
-            tmp_head = [head[0:1],'COMMENT1='+txt,'END'+replicate(' ',77)]  # make temporary header
-            value = sxpar(tmp_head,'COMMENT1')
-        else:
-            value = ''
+    # Add pre-exposure comment if provided
+    kcom = -1
+    if ncom>0:
+        kcom, = np.where(icom==apnum)
         for kk in range(len(kcom)):
             if kcom[kk]>=0:
-                if scomment[kcom[kk]] != '+' and scomment[kcom[kk]] != '-':
-                    value += comment[kcom[kk]]
-    if strpos(fields[j],'LAMP') ge 0 then value=fix(value)
-    svalue = strtrim(string(value),2)
-    line += string(svalue,format=fmtarr[j])
-    printf,htmlunit,'<TD>'+svalue
+                if scomment[kcom[kk]]=='-':
+                    fhtml.write('<TR><TD COLSPAN='+str(nfields+1)+' BGCOLOR=lightyellow>'+str(comment[kcom[kk]]))
+    fhtml.write('<TR><TD>'+str(apid))
 
-  printf,unit,line
-  # Add post-exposure comment if provided
-  for kk in range(len(kcom)):
-      if kcom[kk]>=0:
-          if scomment[kcom[kk]] == '+':
-              printf,htmlunit,'<TR><TD COLSPAN=',nfields+1,' BGCOLOR=lightyellow>'+comment[kcom[kk]]
+    # Loop over the fields/keywords to print out
+    for j in range(nfields):
+        value = head.get(fields[j])
 
+        # Get DATE-OBS from first read
+        if fields[j]=='DATE-OBS':
+            value = head1.get(fields[j])
+            comp = value.split('T')
+            value = comp[1]
+        # Get airmass from SECZ, or ARMASS if SECZ doesn't exist
+        elif fields[j]=='SECZ':
+            value = head1.get('ALT')
+            sz = np.size(value)
+            if value is not None and (sz==4 or sz==5):
+                value = 1./np.cos((90-value)*3.14159/180.)
+            else:
+                value = head1.get('ARMASS')
+                if value is None:
+                    value = ''
+        elif fields[j]=='OBSCMNT':
+            value = head1.get(fields[j])
+            if value==oldcomment:
+                value = ''
+            else:
+                oldcomment = value
 
-    printf,unit,strjoin(replicate('-',headlen))
+        if value is None:
+            value = ''
 
-# Close the file
-if n_elements(outname) gt 0 then begin
-  close,unit
-  free_lun,unit
-  printf,htmlunit,'</table></body></html>'
-  free_lun,htmlunit
+        # Trim .fits from FILENAME
+        if fields[j]=='FILENAME':
+            value = os.path.basename(value)
+            if value.endswith('.fits'):
+                value = value[:-5]
+
+        # sxpar has problems with the COMMENT keyword
+        # because it interprets it like a HISTORY line
+        if fields[j]=='COMMENT':
+            ind_comment, = np.where(shead[0:9]=='COMMENT =')
+            if len(ind_comment):
+                txt = head[ind_comment[0]:9]
+                #txt = strmid(head[ind_comment],9)
+                tmp_head = [head[0:1],'COMMENT1='+txt,'END'+replicate(' ',77)]  # make temporary header
+                value = sxpar(tmp_head,'COMMENT1')
+            else:
+                value = ''
+            for kk in range(len(kcom)):
+                if kcom[kk]>=0:
+                    if scomment[kcom[kk]] != '+' and scomment[kcom[kk]] != '-':
+                        value += comment[kcom[kk]]
+        if fields[j].find('LAMP')>-1:
+            value = int(value)
+        svalue = str(value).strip()
+        line += fmtarr[j] % svalue
+        fhtml.write('<TD>'+svalue)
+
+    f.write(line)
+    # Add post-exposure comment if provided
+    for kk in range(len(kcom)):
+        if kcom[kk]>=0:
+            if scomment[kcom[kk]] == '+':
+                fhtml.write('<TR><TD COLSPAN='+str(nfields+1)+' BGCOLOR=lightyellow>'+str(comment[kcom[kk]]))
+    f.write(headlen*'-')
+
+    # Close the file
+    if outname is not None:
+        f.close()
+        fhtml.write('</table></body></html>')
+        fhtml.close()

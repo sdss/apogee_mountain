@@ -19,6 +19,8 @@ import subprocess
 import traceback
 import tempfile
 import shutil
+from . import apqbundle
+from . import apzip
 
 #from pydl.pydlutils import yanny
 
@@ -164,13 +166,13 @@ def mkhtml(mjd,outdir):
     files = glob(outdir+'*R-a*.apz')
 
     if os.path.exists('/home/apogee/apcomments/'+str(mjd)+'.comments'):
-        apglist,files,['DATE-OBS','NREAD','EXPTYPE','LAMPQRTZ','LAMPTHAR','LAMPUNE','PLATEID',
-                       'SECZ','SEEING','OBSCMNT','COMMENT','COLLPIST','COLPITCH','DITHPIX','TCAMMID','TLSDETB'],
-                      outname=outdir+str(mjd)+'.log',mjd=mjd,comfile='/home/apogee/apcomments/'+str(mjd)+'.comments'
+        apglist(files,['DATE-OBS','NREAD','EXPTYPE','LAMPQRTZ','LAMPTHAR','LAMPUNE','PLATEID',
+                       'SECZ','SEEING','OBSCMNT','COMMENT','COLLPIST','COLPITCH','DITHPIX','TCAMMID',
+                       'TLSDETB'],outname=outdir+str(mjd)+'.log',mjd=mjd,comfile='/home/apogee/apcomments/'+str(mjd)+'.comments')
     else:
-        apglist,files,['DATE-OBS','NREAD','EXPTYPE','LAMPQRTZ','LAMPTHAR','LAMPUNE','PLATEID',
+        apglist(files,['DATE-OBS','NREAD','EXPTYPE','LAMPQRTZ','LAMPTHAR','LAMPUNE','PLATEID',
                        'SECZ','SEEING','OBSCMNT','COMMENT','COLLPIST','COLPITCH','DITHPIX',
-                       'TCAMMID','TLSDETB'],outname=outdir+str(mjd)+'.log',mjd=mjd
+                       'TCAMMID','TLSDETB'],outname=outdir+str(mjd)+'.log',mjd=mjd)
     shutil.copy(outdir+str(mjd)+'.log.html','/home/holtz/apogee_logs/')
     shutil.copy('/home/apogee/apcomments/'+cmjd+'.comments '+outdir)
     #spawn,'cp '+outdir+cmjd+'.log.html /home/holtz/apogee_logs/'
@@ -249,7 +251,7 @@ def apcheck(mjd=None,today=None,clobber=True,nomd5=False,doall=False,copyplug=Fa
         mkmd5sum(mjd,outdir)
 
     # Input directory for annotated frames
-    rawdir = load('Raw',num=mjd2day(mjd)*10000,read=0,/dir)
+    rawdir = load('Raw',num=mjd2day(mjd)*10000,read=0)  #/dir
     if os.path.exists(rawdir)==False:
         os.mkdir(rawdir)
 
@@ -290,7 +292,7 @@ def apcheck(mjd=None,today=None,clobber=True,nomd5=False,doall=False,copyplug=Fa
 
         platenames = strarr(n_elements(files))
         fmiss1 = open(rawdir+'/missingbundled','w')
-        fmiss2 = open(outdir+'/'+str(mjd+)'.missingbundled','w')
+        fmiss2 = open(outdir+'/'+str(mjd)+'.missingbundled','w')
         #openw,1,rawdir+'/missingbundled'
         #openw,2,outdir+'/'+cmjd+'.missingbundled'
         for i in range(len(files)):
@@ -309,12 +311,14 @@ def apcheck(mjd=None,today=None,clobber=True,nomd5=False,doall=False,copyplug=Fa
                     fmiss2.write(os.path.basename(files[i]))                    
                 if os.path.exists(outdir)==False:
                     os.mkdir(outdir)
-                APQBUNDLE,filenumber,indir=rawdir,outdir=outdir,error=bundle_error,/clobber
-                cubefiles = outdir+os.path.basename(outfiles).replace('.apz','.fits')
+                cubefiles = apqbundle.bundle(filenumber,indir=rawdir,outdir=outdir,compress=True,clobber=True)
+                #APQBUNDLE,filenumber,indir=rawdir,outdir=outdir,error=bundle_error,/clobber
+                #cubefiles = outdir+os.path.basename(outfiles).replace('.apz','.fits')
                 #cubefiles = outdir+file_basename(outfiles,'.apz')+'.fits'
-                apzip,cubefiles
-                for c in cubfiles:
-                    if os.path.exists(c): os.remove(c)
+                #apzip.apzip(cubefiles)
+                ##apzip,cubefiles
+                #for c in cubfiles:
+                #    if os.path.exists(c): os.remove(c)
                 #FILE_DELETE,cubefiles,/verbose,/allow
             else:
                 print(' done ',outfiles)
@@ -323,38 +327,38 @@ def apcheck(mjd=None,today=None,clobber=True,nomd5=False,doall=False,copyplug=Fa
         # Get header for PLATE id of this file
         if os.path.exists(outfiles[2]):
             head = fits.getheader(outfiles[2],1)
-            #platelist[i]=sxpar(head,'PLATEID')
-            platenames[i]=sxpar(head,'NAME')
+            platenames[i] = head['NAME']
+            #platenames[i]=sxpar(head,'NAME')
         endif
         endif
         endfor
         fmiss1.close()
         fmiss2.close()
 
-        spawn,'df /data-ics /data-ql /data',dfdata
-        openw,1,rawdir+'/df'
-        #openw,2,outdir+'/'+cmjd+'.df'
-        printf,1,dfdata
-        #printf,2,dfdata
-        close,1
-        #close,2
+        dfdata = subprocess.run(['df','/data-ics','/data-ql','/data'],capture_output=True)
+        #spawn,'df /data-ics /data-ql /data',dfdata
+        writelines(rawdir+'/df',dfdata)
 
-        # with /copyplug, copy over the plates used on this night
-        if keyword_set(copyplug):
+        # With copyplug, copy over the plates used on this night
+        if copyplug:
             plates = platenames[uniq(platenames,sort(platenames))]
-            for iplate = 0,n_elements(plates)-1:
-                pdate = strsplit(file_basename(plates[iplate]),'-',/extract)
-                if n_elements(pdate) gt 1:
+            for iplate in range(len(plates)):
+                pdate = os.path.basename(plates[iplate]).split('-')
+                if len(pdate)>1:
                     date = pdate[1]
-                    print,'/scan/'+date+'/'+'plPlugMapM-'+plates[iplate]+'.par'
-                    if file_test('/scan/'+date+'/'+'plPlugMapM-'+plates[iplate]+'.par'):
-                        file_copy,'/scan/'+date+'/'+'plPlugMapM-'+plates[iplate]+'.par',outdir,/overwrite
-                        file_chmod,outdir+'plPlugMapM-'+plates[iplate]+'.par',/g_write
-                    if file_test ('/data-ql/plugmaps/plPlugMapA-'+plates[iplate]+'.par'):
-                        file_copy,'/data-ql/plugmaps/plPlugMapA-'+plates[iplate]+'.par',outdir,/overwrite
-                        file_chmod,outdir+'plPlugMapA-'+plates[iplate]+'.par',/g_write
+                    print('/scan/'+date+'/'+'plPlugMapM-'+plates[iplate]+'.par')
+                    if os.path.exists('/scan/'+date+'/'+'plPlugMapM-'+plates[iplate]+'.par'):
+                        shutil.copyfile('/scan/'+date+'/'+'plPlugMapM-'+plates[iplate]+'.par',outdir)
+                        os.chmod(outdir+'plPlugMapM-'+plates[iplate]+'.par',0o664)
+                        #file_copy,'/scan/'+date+'/'+'plPlugMapM-'+plates[iplate]+'.par',outdir,/overwrite
+                        #file_chmod,outdir+'plPlugMapM-'+plates[iplate]+'.par',/g_write
+                    if os.path.exists('/data-ql/plugmaps/plPlugMapA-'+plates[iplate]+'.par'):
+                        shutil.copyfile('/data-ql/plugmaps/plPlugMapA-'+plates[iplate]+'.par',outdir)
+                        os.chmod(outdir+'plPlugMapA-'+plates[iplate]+'.par',0o664)
+                        #file_copy,'/data-ql/plugmaps/plPlugMapA-'+plates[iplate]+'.par',outdir,/overwrite
+                        #file_chmod,outdir+'plPlugMapA-'+plates[iplate]+'.par',/g_write
 
-        # move quickred files
+        # Move quickred files
         reddir = '/data/apogee/quickred/'+str(mjd)+'/'
         if doall:
             shutil.movefile(outdir+'/ap?D*.fits*',reddir)
@@ -368,7 +372,7 @@ def apcheck(mjd=None,today=None,clobber=True,nomd5=False,doall=False,copyplug=Fa
         if condition==1:
             time.sleep(loop)
 
-    # remove any files from failed bundling
+    # Remove any files from failed bundling
     files = glob(outdir+'apzip.*')
     if len(files)>0 and files[0]!='':
         for f in files:
@@ -398,7 +402,7 @@ def apglist(inp=None,fields=['DATE-OBS','NREAD','FILENAME','COMMENT'],
     Example
     -------
 
-    apglist,'apR-a*.apz'
+    apglist('apR-a*.apz')
     
     By D.Nidever February 2011
 
@@ -433,22 +437,20 @@ def apglist(inp=None,fields=['DATE-OBS','NREAD','FILENAME','COMMENT'],
         com = readlines(comfile)
         ncom = len(com)
         #readcol,comfile,format='(a)',com,delimiter='#'
-        icom = intarr(ncom)
-        comment = strarr(ncom)
-        scomment = strarr(ncom)
+        icom = np.zeros(ncom,int)
+        comment = np.zeros(ncom,(np.str,100))
+        scomment = np.zeros(ncom,(np.str,100))        
         for i in range(ncom):
-            catch,error_status
-            if error_status ne 0 then i+=1
-            reads,com[i],num
-            if error_status eq 0:
-                icom[i] = abs(num)
-                c = strtrim(com[i])
-                scomment[i] = strmid(c,0,1)
-                comment[i] = strmid(c,strpos(c,' ')+1)
-            else:
-                i += 1
-                catch,/cancel
-
+            first = com[i].split()[0]
+            try:
+                num = int(first)
+                icom[i] = np.abs(num)
+                cc = com[i].strip()
+                scomment[i] = cc[0]
+                comment[i] = cc[cc.find(' ')+1]
+            except:
+                pass
+                
     fields = [f.strip().upper() for f in fields]
     nfields = len(fields)
     
@@ -473,7 +475,7 @@ def apglist(inp=None,fields=['DATE-OBS','NREAD','FILENAME','COMMENT'],
         # Get the number of characters
         fmtlen = len(fmt)
         flen = fmt[3:fmtlen-3]
-        if fields[j].find('LAMP']>-1:
+        if fields[j].find('LAMP')>-1:
             fline = fields[j][4:]
         else:
             fline = fields[j]

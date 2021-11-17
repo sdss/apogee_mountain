@@ -1,12 +1,44 @@
-#!/bin/bash
-#source /home/sdss3/products/eups/bin/setups.csh
-printenv PATH
-source /home/sdss4/products/eups/bin/setups.sh
-setup -v apgquicklook trunk
-printenv PATH
-idl << endidl
-  apcheck,/today,/all,/nomd5
-  apcheck,/today,/all,/do1m,/nomd5
-  apcheck,/today,/all
-  apcheck,/today,/all,/do1m
-endidl
+#!/usr/bin/env python
+#
+# Run apogee check
+
+from __future__ import print_function
+
+import os
+from argparse import ArgumentParser
+from apogee_mountain import apcheck
+try:
+    import __builtin__ as builtins # Python 2
+except ImportError:
+    import builtins # Python 3
+
+# Main command-line program
+if __name__ == "__main__":
+    parser = ArgumentParser(description='Run daily APOGEE check before SAS transfer')
+    parser.add_argument('mjd', type=str, nargs='*', default='', help='MJD to process')
+    parser.add_argument('--today', action='store_true', help='Process the MJD for today')
+    parser.add_argument('--clobber', action='store_true', help='Force rebundling')
+    parser.add_argument('--nomd5', action='store_true', help='Do not make md5sum file')
+    parser.add_argument('--doall', action='store_true', help='Check all annotated files')
+    parser.add_argument('--copyplug', action='store_true', help='Copy plugmap files')
+    parser.add_argument('--nolog', action='store_true', help='Do not produce log file')
+    parser.add_argument('--loop', action='store_true', help='Infinite loop')
+    parser.add_argument('--force', action='store_true', help='Force')
+    parser.add_argument('--fil', type=str, nargs=1, default='', help='File')
+    parser.add_argument('--obs', type=str, nargs=1, default='apo', help='Observatory')
+    parser.add_argument('--apred', type=str, nargs=1, default='quickred', help='Reduction version')
+    args = parser.parse_args()
+    kwargs = vars(args)
+
+    if kwargs['mjd']=='':
+        kwargs['mjd'] = None
+    else:
+        if len(kwargs['mjd'])==1:
+            kwargs['mjd'] = kwargs['mjd'][0]
+    if kwargs['fil']=='':
+        kwargs['fil'] = None
+    else:
+        kwargs['fil'] = kwargs['fil'][0]        
+
+    # Run apcheck
+    apcheck.apcheck(**kwargs)

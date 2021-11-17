@@ -183,8 +183,8 @@ def mkhtml(mjd,outdir):
     shutil.copy(outdir+str(mjd)+'.log.html','/home/sdss5/apogee_logs/')
 
     
-def apcheck(mjd=None,today=None,clobber=False,nomd5=False,doall=False,copyplug=False,nolog=False,
-            do1m=False,loop=False,force=False,fil=None,obs='apo',apred='quickred'):
+def apcheck(mjd=None,today=False,clobber=False,nomd5=False,doall=False,copyplug=False,nolog=False,
+            loop=False,force=False,fil=None,obs='apo',apred='quickred'):
     """
       Script to be run daily before transfer to SAS to:
       1. check to see if each data-ics frame has a corresponding annotated frame;
@@ -203,7 +203,7 @@ def apcheck(mjd=None,today=None,clobber=False,nomd5=False,doall=False,copyplug=F
       mjd : int, optional
          Works on specified MJD rather than MJD at runtime
       today : boolean, optional
-         Works on MJD at runtime
+         Works on MJD at runtime.  Default is False.
       clobber : boolean, optional
          Force rebundling even if compressed bundled file exists.  Default is False.
       nomd5 : boolean, optional
@@ -216,8 +216,6 @@ def apcheck(mjd=None,today=None,clobber=False,nomd5=False,doall=False,copyplug=F
            NAME card of any FITS header from the night.  Default is False.
       nolog : boolean, optional
          Suppress log file creation.  Default is False
-      do1m : boolean, optional
-         Works on 1m directories.  Default is False.
       loop : boolean, optional
          Goes into infinite loop checking for files.  Default is False.
       force : boolean, optional
@@ -252,7 +250,9 @@ def apcheck(mjd=None,today=None,clobber=False,nomd5=False,doall=False,copyplug=F
         mjd = getmjd5()
     else:
         if mjd is None:
-            raise ValueError('You must specify an MJD with MJD= or /today')
+            raise ValueError('You must specify an MJD with MJD= or today')
+        if type(mjd) is str:
+            mjd = int(mjd)
     cmjd = '%5d' % mjd
 
     print('Running apcheck on MJD=%d' % mjd)
@@ -268,7 +268,7 @@ def apcheck(mjd=None,today=None,clobber=False,nomd5=False,doall=False,copyplug=F
 
     # Input directory for annotated frames
     icsdir = '/data-ics/%04d/' % mjd2day(mjd)
-    if os.path.exists(icsdir)==False and force==False:
+    if os.path.exists(icsdir)==False and force==False and nomd5==False:
         mkmjd5sum(mjd,outdir)
         return
 
@@ -287,7 +287,7 @@ def apcheck(mjd=None,today=None,clobber=False,nomd5=False,doall=False,copyplug=F
         # Check for complete list of annotated frames
         print('icsdir: ', icsdir)
         files = glob(icsdir+'*.fits')
-        if len(files)==0 and force==False:
+        if len(files)==0 and force==False and nomd5==False:
             mkmjd5sum(mjd,outdir)
             return
 
@@ -390,7 +390,8 @@ def apcheck(mjd=None,today=None,clobber=False,nomd5=False,doall=False,copyplug=F
             os.remove(f)
 
     # Make a checksum of all of the files
-    mkmjd5sum(mjd,outdir)
+    if nomd5==False:
+        mkmjd5sum(mjd,outdir)
 
             
 def apglist(inp=None,fields=['DATE-OBS','NREAD','FILENAME','COMMENT'],

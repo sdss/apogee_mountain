@@ -1,0 +1,6 @@
+#!/bin/bash
+printenv PATH
+module load apogeeql
+printenv PATH
+#apcheck --today --doall --nomd5
+apcheck --today --doall

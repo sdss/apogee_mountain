@@ -1,9 +1,15 @@
 #!/bin/bash
+echo " "
+echo "--- Running apcheck ----"
+date
+echo " "
 printenv PATH
 source /etc/profile.d/sdss5.sh
 module load apogeeql
 module list
 pyenv shell
 printenv PATH
+echo " "
 #apcheck --today --doall --nomd5
 apcheck --today --doall
+echo " "

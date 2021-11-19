@@ -600,11 +600,14 @@ def apglist(inp=None,fields=['DATE-OBS','NREAD','FILENAME','COMMENT'],
             if fields[j].find('LAMP')>-1:
                 value = int(value)
             svalue = str(value).strip()
-            if fmtarr[j].find('d')>-1:
-                svalue = int(svalue)
-            elif fmtarr[j].find('f')>-1:
-                svalue = float(svalue)
-            sout = fmtarr[j] % svalue
+            try:
+                if fmtarr[j].find('d')>-1:
+                    svalue = int(svalue)
+                elif fmtarr[j].find('f')>-1:
+                    svalue = float(svalue)
+                sout = fmtarr[j] % svalue
+            except:
+                pass
             line += sout
             if outname is not None:
                 fhtml.write('<TD>'+sout+'</TD>\n')

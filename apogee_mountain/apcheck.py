@@ -288,6 +288,9 @@ def apcheck(mjd=None,today=False,clobber=False,nomd5=False,doall=False,copyplug=
         print('icsdir: ', icsdir)
         files = glob(icsdir+'*.fits')
         if len(files)==0 and force==False and nomd5==False:
+            # Make minimal html file
+            if nolog==False:
+                mkhtml(mjd,outdir)
             mkmjd5sum(mjd,outdir)
             return
 
@@ -432,6 +435,20 @@ def apglist(inp=None,fields=['DATE-OBS','NREAD','FILENAME','COMMENT'],
     nfiles = len(files)
     if nfiles==0:
         print('No files')
+        # Write minimal html file
+        if outname is not None:
+            fhtml = open(outname+'.html','w')
+            print('Writing output to file ',outname)
+            fhtml.write('<HTML><BODY> <H2><CENTER> APOGEE LOG\n')
+            if mjd is not None:
+                tm = Time(mjd+2400000.5,format='jd')
+                date = tm.datetime.strftime('%Y/%m/%d')
+                fhtml.write(date+' (MJD='+str(mjd)+')\n')
+            fhtml.write('</CENTER></H2>\n')
+            fhtml.write('<p>\n')
+            fhtml.write('<H2>NO EXPOSURES</H2>\n')
+            fhtml.write('</body></html>\n')
+            fhtml.close()
         return
 
     # Where are we writing
@@ -440,11 +457,9 @@ def apglist(inp=None,fields=['DATE-OBS','NREAD','FILENAME','COMMENT'],
         fhtml = open(outname+'.html','w')
         print('Writing output to file ',outname)
         fhtml.write('<HTML><BODY> <H2><CENTER> APOGEE LOG\n')
-        tm = Time(mjd+2400000.5,format='jd')
-        date = tm.datetime.strftime('%Y/%m/%d')
-        #daycnv,mjd+2400000.5,yy,mm,dd
-        #date = str(mm)+'/'+str(dd).strip()+'/'+str(yy).strip()
         if mjd is not None:
+            tm = Time(mjd+2400000.5,format='jd')
+            date = tm.datetime.strftime('%Y/%m/%d')
             fhtml.write(date+' (MJD='+str(mjd)+')\n')
         fhtml.write('</CENTER></H2><TABLE BORDER=2><TR>\n')
 

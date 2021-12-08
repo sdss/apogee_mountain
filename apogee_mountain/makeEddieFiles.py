@@ -50,7 +50,7 @@ def makeEddieFiles(expid=None, nfiber=300, overwrite=False, apqPath=None, config
 
     # Make sure this is an object exposure
     exptype = apqhdr['exptype'][0]
-    exptime = apqhdr['exptype'][0]
+    exptime = apqhdr['exptime'][0]
     #if exptype != 'object': sys.exit('This is not a science exposure, it is a ' + exptype + '. Stopping.')
 
     # Read in the configuration file, find APOGEE fibers, and sort by fiberid
@@ -126,14 +126,7 @@ def makeEddieFiles(expid=None, nfiber=300, overwrite=False, apqPath=None, config
 
     # Basic exposure info
     out['expid'] =             expid
-
-    """ the following is a temporary workaround... make sure to remove it!!! """
-    try:
-        out['exptime'] =       exptime
-    except:
-        exptime = 10
-        out['exptime'] =       exptime
-    """ """
+    out['exptime'] =           exptime
     out['mjd_obs'] =           int(mjd)
     out['camera'] =            'APOGEE'
 

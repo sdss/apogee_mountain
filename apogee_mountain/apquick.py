@@ -35,6 +35,7 @@ from glob import glob
 #from sdss_access.path import path
 from . import config  # get loaded config values 
 from . import __version__
+from . import bitmask as bmask
 #from . import yanny
 import subprocess
 
@@ -432,12 +433,19 @@ def skysub(spec,plugmap):
     """
 
     # Find the object and sky fibers
-    pcat = plugmap['PLUGMAPOBJ']
-    #ofibs, = np.where( (pcat['fiberId']>=0) & (pcat['holeType']=='OBJECT') & (pcat['spectrographId']==2) &
-    #                   ( (pcat['objType']=='STAR') | (pcat['objType']=='HOT_STD') ) )
-    sfibs, = np.where( (pcat['fiberId']>=0) & (pcat['holeType'].astype(str)=='OBJECT') & 
-                       (pcat['spectrographId']==2) & (pcat['objType'].astype(str)=='SKY') )
-    skyindex = 300-pcat[sfibs]['fiberId']
+    if 'PLUGMAPOBJ' in plugmap.keys():
+        fibermap = plugmap['PLUGMAPOBJ']
+        sfibs, = np.where( (fibermap['fiberId']>=0) & (fibermap['holeType'].astype(str)=='OBJECT') & 
+                           (fibermap['spectrographId']==2) & (fibermap['objType'].astype(str)=='SKY') )        
+    else:
+        fibermap = plugmap['FIBERMAP']
+        # get objtype from the targeting information in sdssv_apogee_target0
+        sfibs, = np.where( (fibermap['fiberId']>=0) & (fibermap['spectrographId']==2))
+        #objtype = 'OBJECT'
+        #if bmask.is_bit_set(fibermap['sdssv_apogee_target0'][i],0)==1: objtype='SKY'
+        #if bmask.is_bit_set(fibermap['sdssv_apogee_target0'][i],1)==1: objtype='HOT_STD'
+        
+    skyindex = 300-fibermap[sfibs]['fiberId']
     # Calculate the median sky spectrum
     skyspec = np.median(spec.flux[skyindex,:],axis=0)
     # Subtract from all fibers
@@ -476,8 +484,9 @@ def snrcat(spec,plugmap):
     """
 
     nfibers,npix = spec.flux.shape
-    dtype = np.dtype([('apogee_id',np.str,30),('ra',np.float64),('dec',np.float64),('hmag',np.float),('objtype',np.str,30),
-                      ('fiberid',np.int),('fiberindex',np.int),('flux',np.float),('err',np.float),('snr',np.float)])
+    dtype = np.dtype([('apogee_id',np.str,30),('catalogid',np.int),('ra',np.float64),('dec',np.float64),('hmag',np.float),
+                      ('objtype',np.str,30),('fiberid',np.int),('fiberindex',np.int),('flux',np.float),('err',np.float),
+                      ('snr',np.float)])
     cat = np.zeros(nfibers,dtype=dtype)
 
     # Load the spectral data
@@ -491,15 +500,27 @@ def snrcat(spec,plugmap):
 
     # Load the plugging data
     if plugmap is not None:
-        pcat = plugmap['PLUGMAPOBJ']
-        fibs, = np.where( (pcat['fiberId']>=0) & (pcat['holeType'].astype(str)=='OBJECT') & (pcat['spectrographId']==2) )
-        fiberindex = 300-pcat[fibs]['fiberId']
-        cat['apogee_id'][fiberindex] = pcat[fibs]['tmass_style']
-        cat['ra'][fiberindex] = pcat[fibs]['ra']
-        cat['dec'][fiberindex] = pcat[fibs]['dec']
-        cat['hmag'][fiberindex] = pcat[fibs]['mag'][:,1]
-        cat['objtype'][fiberindex] = pcat[fibs]['objType']
-        cat['fiberid'][fiberindex] = pcat[fibs]['fiberId']
+        if 'PLUGMAPOBJ' in plugmap.keys():
+            fibermap = plugmap['PLUGMAPOBJ']   # SDSS plates
+            fibs, = np.where( (fibermap['fiberId']>=0) & (fibermap['holeType'].astype(str)=='OBJECT') & (fibermap['spectrographId']==2) )            
+            fiberindex = 300-fibermap[fibs]['fiberId']
+            cat['hmag'][fiberindex] = fibermap[fibs]['mag'][:,1]
+            cat['objtype'][fiberindex] = fibermap[fibs]['objType']
+            cat['apogee_id'][fiberindex] = fibermap[fibs]['tmass_style']            
+        else:
+            fibermap = plugmap['FIBERMAP']     # SDSS-V FPS
+            fibs, = np.where( (fibermap['fiberId']>=0) & (fibermap['spectrographId']==2) )            
+            fiberindex = 300-fibermap[fibs]['fiberId']
+            cat['hmag'][fiberindex] = fibermap[fibs]['h_mag']
+            cat['catalogid'][fiberindex] = fibermap[fibs]['catalogid']
+            #cat['objtype'][fiberindex] = fibermap[fibs]['objType']            
+            #objtype = 'OBJECT'
+            #if bmask.is_bit_set(fibermap['sdssv_apogee_target0'][i],0)==1: objtype='SKY'
+            #if bmask.is_bit_set(fibermap['sdssv_apogee_target0'][i],1)==1: objtype='HOT_STD'
+            
+        cat['ra'][fiberindex] = fibermap[fibs]['ra']
+        cat['dec'][fiberindex] = fibermap[fibs]['dec']
+        cat['fiberid'][fiberindex] = fibermap[fibs]['fiberId']
     cat = Table(cat)
 
     return cat

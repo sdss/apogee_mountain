@@ -14,7 +14,7 @@ import time
 from astropy.io import fits
 from astropy.table import Table, Column
 from astropy.time import Time
-from glob import glob as glb
+from glob import glob
 import subprocess
 import traceback
 import tempfile
@@ -22,7 +22,6 @@ import shutil
 from . import apqbundle
 from . import apzip
 
-#from pydl.pydlutils import yanny
 
 # Size, number of elements
 def size(a=None):
@@ -46,9 +45,12 @@ def last_el(lst):
     if (size(lst)==1) & (type(lst) is np.ndarray): return lst.item(-1)
     return lst
 
-def getmjd5(dateobs):
+def getmjd5(dateobs=None):
     """ Convert a DATE-OBS string to 5-digit MJD number."""
-    t = Time(dateobs)
+    if dateobs is not None:
+        t = Time(dateobs)
+    else:
+        t = Time.now()
     mjd = t.mjd
     # The Julian day starts at NOON, while MJD starts at midnight
     # For SDSS MJD we add 0.3 days
@@ -84,7 +86,7 @@ def writelines(filename,lines):
     f.writelines(out)
     f.close()
     
-def loadinput(inp):
+def loadinput(inp,exist=False):
     """
     PURPOSE:
     This program can be used to load command-line inputs.
@@ -152,11 +154,15 @@ def loadinput(inp):
 def mkmjd5sum(mjd,outdir):
     # make a checksum of all of the files
     outfile = outdir+str(mjd)+'.md5sum'
+    print('Making '+outfile)
     if os.path.exists(outfile):
         os.remove(outfile)
     origdir = os.path.abspath('.')
     os.chdir(outdir)
-    out = subprocess.run(['md5sum','*'],capture_output=True)
+    out = subprocess.check_output('md5sum *',shell=True)
+    out = out.split('\n')
+    if out[-1]=='':   # trim extra space
+        out = out[0:-1]
     print('checksum to '+outfile)
     writelines(outfile,out)
     os.chdir(origdir)   # go back to original directory
@@ -165,28 +171,26 @@ def mkhtml(mjd,outdir):
     # make HTML log using apglist
     files = glob(outdir+'*R-a*.apz')
 
-    if os.path.exists('/home/apogee/apcomments/'+str(mjd)+'.comments'):
-        apglist(files,['DATE-OBS','NREAD','EXPTYPE','LAMPQRTZ','LAMPTHAR','LAMPUNE','PLATEID',
-                       'SECZ','SEEING','OBSCMNT','COMMENT','COLLPIST','COLPITCH','DITHPIX','TCAMMID',
-                       'TLSDETB'],outname=outdir+str(mjd)+'.log',mjd=mjd,comfile='/home/apogee/apcomments/'+str(mjd)+'.comments')
-    else:
-        apglist(files,['DATE-OBS','NREAD','EXPTYPE','LAMPQRTZ','LAMPTHAR','LAMPUNE','PLATEID',
-                       'SECZ','SEEING','OBSCMNT','COMMENT','COLLPIST','COLPITCH','DITHPIX',
-                       'TCAMMID','TLSDETB'],outname=outdir+str(mjd)+'.log',mjd=mjd)
-    shutil.copy(outdir+str(mjd)+'.log.html','/home/holtz/apogee_logs/')
-    shutil.copy('/home/apogee/apcomments/'+cmjd+'.comments '+outdir)
-    #spawn,'cp '+outdir+cmjd+'.log.html /home/holtz/apogee_logs/'
-    #spawn,'cp /home/apogee/apcomments/'+cmjd+'.comments '+outdir
+    #if os.path.exists('/home/apogee/apcomments/'+str(mjd)+'.comments'):
+    #    apglist(files,['DATE-OBS','NREAD','EXPTYPE','LAMPQRTZ','LAMPTHAR','LAMPUNE','PLATEID',
+    #                   'SECZ','SEEING','OBSCMNT','COMMENT','COLLPIST','COLPITCH','DITHPIX','TCAMMID',
+    #                   'TLSDETB'],outname=outdir+str(mjd)+'.log',mjd=mjd,comfile='/home/apogee/apcomments/'+str(mjd)+'.comments')
+    #    shutil.copy('/home/apogee/apcomments/'+cmjd+'.comments '+outdir)
+    #else:
+    apglist(files,['DATE-OBS','NREAD','EXPTYPE','LAMPQRTZ','LAMPTHAR','LAMPUNE','PLATEID',
+                   'SECZ','SEEING','OBSCMNT','COMMENT','COLLPIST','COLPITCH','DITHPIX',
+                   'TCAMMID','TLSDETB'],outname=outdir+str(mjd)+'.log',mjd=mjd)
+    shutil.copy(outdir+str(mjd)+'.log.html','/home/sdss5/apogee_logs/')
 
     
-def apcheck(mjd=None,today=None,clobber=True,nomd5=False,doall=False,copyplug=False,nolog=False,
-            do1m=False,loop=False,force=False,file=None,obs='apo',apred='quickred'):
+def apcheck(mjd=None,today=False,clobber=False,nomd5=False,doall=False,copyplug=False,nolog=False,
+            loop=False,force=False,fil=None,obs='apo',apred='quickred'):
     """
-     script to be run daily before transfer to SAS to:
-      1. check to see if each data-ics frame has a corresponding annotated frame#
+      Script to be run daily before transfer to SAS to:
+      1. check to see if each data-ics frame has a corresponding annotated frame;
          log missing frames in missingannotated file
       2. insure that all annotated files have a corresponding compressed bundled file in
-         the archive directory, and if not, attempt the bundling# log missing
+         the archive directory, and if not, attempt the bundling; log missing
          frames in missingbundled file
       3. copy the plugmap files to the archive directory, if desired
            (NOT NEEDED SINCE ACTOR IS DOING THIS NOW)
@@ -194,64 +198,85 @@ def apcheck(mjd=None,today=None,clobber=True,nomd5=False,doall=False,copyplug=Fa
            from the apcomments/MJD5.comment file
       5. do a checksum of all files in the archive directory to make .md5sum file
 
-    INPUT:
-      mjd=mjd : works on specified MJD rather than MJD at runtime
-      /today  : works on MJD at runtime
-      nomd5   : suppress md5sum calculations
-      /doall    : checks for bundled files for ALL annotated files for the MJD,
-                not just for ones more than 30 minutes old
-      /clobber : force rebundling even if compressed bundled file exists
-      /nolog : suppress log file creation
-      /copyplug : copies plugmaps (if available) for all plates listed in
-                 NAME card of any FITS header from the night
-      /do1m   : works on 1m directories
-      /loop   : goes into infinite loop checking for files
+    Parameters
+    ----------
+      mjd : int, optional
+         Works on specified MJD rather than MJD at runtime
+      today : boolean, optional
+         Works on MJD at runtime.  Default is False.
+      clobber : boolean, optional
+         Force rebundling even if compressed bundled file exists.  Default is False.
+      nomd5 : boolean, optional
+         Suppress md5sum calculations.
+      doall : boolean, optional
+         Checks for bundled files for ALL annotated files for the MJD,
+           not just for ones more than 30 minutes old
+      copyplug : boolean, optional
+         Copies plugmaps (if available) for all plates listed in
+           NAME card of any FITS header from the night.  Default is False.
+      nolog : boolean, optional
+         Suppress log file creation.  Default is False
+      loop : boolean, optional
+         Goes into infinite loop checking for files.  Default is False.
+      force : boolean, optional
+         Force the creation of md5sum files even when there are no files.
+      obs : str, optional
+         Observatory ('apo' or 'lco').  Default is 'apo'.
+      apred : str, optional
+         The reduction version.  Default is "quickred".
 
-
-    OUTPUT:
+    Returns
+    -------
       creates compressed bundled files in archive directory if they are missing
       creates MJD5.md5sum file in archive directory
 
-    USAGE:
-      apcheck,[mjd=mjd|/today],/clobber,/nomd5,/doall,/copyplug,/do1m,/loop
+    Examples
+    --------
+      apcheck([mjd=mjd|,today=True],clobber=True,nomd5=True,doall=True,loop=True)
 
-     apcheck,/today,/doall
-       should be run, e.g. by crontab, just before the MJD rollover
-     apcheck,/today,/nomd5
-       can be run periodically through the night to update HTML logs on the fly. In
-       this case, only want to check for bundled files for annotated files that
-       have been around for a while (30 minutes), because actor may be in the process
-       of bundling more recent files
+      apcheck(today=True,doall=True)
+        should be run, e.g. by crontab, just before the MJD rollover
+      apcheck(today=True,nomd5=True)
+        can be run periodically through the night to update HTML logs on the fly. In
+        this case, only want to check for bundled files for annotated files that
+        have been around for a while (30 minutes), because actor may be in the process
+        of bundling more recent files
 
     """
-
-    #if obs eq 'apo' then apsetver,vers=apred,telescope='apo25m'
-    #if obs eq 'lco' then apsetver,vers=apred,telescope='lco25m'
-
     telescope = obs+'25m'
-    load = apload.ApLoad(apred=apred,telescope=telescope)
     
     # Use today's date with today, or specified date with mjd=
     if today:
         mjd = getmjd5()
     else:
         if mjd is None:
-            raise ValueError('You must specify an MJD with MJD= or /today')
+            raise ValueError('You must specify an MJD with MJD= or today')
+        if type(mjd) is str:
+            mjd = int(mjd)
     cmjd = '%5d' % mjd
 
+    print('Running apcheck on MJD=%d' % mjd)
+
     # Output directory to go to archive
-    outdir = load('R',num=mjd2day(mjd)*10000,chip='a')
+    archive_dir = os.environ['APQLARCHIVE_DIR']
+    if archive_dir.endswith('/')==False: archive_dir+='/'
+    outdir = archive_dir+('%d/' % mjd)
+    #outdir = load('R',num=mjd2day(mjd)*10000,chip='a')
     if os.path.exists(outdir)==False:
         os.mkdir(outdir)
-    writelines(str(mjd)+'.dummy','')
+    writelines(outdir+str(mjd)+'.dummy','')
 
     # Input directory for annotated frames
     icsdir = '/data-ics/%04d/' % mjd2day(mjd)
-    if os.path.exists(icsdir)==False and force==False:
-        mkmd5sum(mjd,outdir)
+    if os.path.exists(icsdir)==False and force==False and nomd5==False:
+        mkmjd5sum(mjd,outdir)
+        return
 
     # Input directory for annotated frames
-    rawdir = load('Raw',num=mjd2day(mjd)*10000,read=0)  #/dir
+    data_dir = os.environ['APQLDATA_DIR']
+    if data_dir.endswith('/')==False: data_dir+='/'
+    rawdir = data_dir+('%d/' % mjd)
+    #rawdir = load('Raw',num=mjd2day(mjd)*10000,read=0)  #/dir
     if os.path.exists(rawdir)==False:
         os.mkdir(rawdir)
 
@@ -259,18 +284,20 @@ def apcheck(mjd=None,today=None,clobber=True,nomd5=False,doall=False,copyplug=Fa
     while (condition):
         if loop==False: condition=0
 
-        # check for complete list of annotated frames
+        # Check for complete list of annotated frames
         print('icsdir: ', icsdir)
         files = glob(icsdir+'*.fits')
-        if len(files)==0 and force==False:
-            mkmd5sum(mjd,outdir)
+        if len(files)==0 and force==False and nomd5==False:
+            # Make minimal html file
+            if nolog==False:
+                mkhtml(mjd,outdir)
+            mkmjd5sum(mjd,outdir)
             return
 
-        os.remove(outdir+str(mjd)+'.dummy')
-        fraw = open(rawdir+'/missingannotated','w')
-        fanot = open(outdir+'/'+str(mjd)+'.missingannotated','w')
-        #openw,1,rawdir+'/missingannotated'
-        #openw,2,outdir+'/'+cmjd+'.missingannotated'
+        if os.path.exists(outdir+str(mjd)+'.dummy'):
+            os.remove(outdir+str(mjd)+'.dummy')
+        fraw = open(rawdir+'missingannotated','w')
+        fanot = open(outdir+str(mjd)+'.missingannotated','w')
         for i in range(len(files)):
             if os.path.exists(rawdir+os.path.basename(files[i]))==False:
                 fraw.write(files[i])
@@ -278,7 +305,7 @@ def apcheck(mjd=None,today=None,clobber=True,nomd5=False,doall=False,copyplug=Fa
         fraw.close()
         fanot.close()
 
-        # find all files with the first read if /all is specified
+        # Find all files with the first read if doall is specified
         # find only files older than 30 minutes otherwise
         print('rawdir: ', rawdir)
         if doall:
@@ -287,65 +314,52 @@ def apcheck(mjd=None,today=None,clobber=True,nomd5=False,doall=False,copyplug=Fa
             files = glob(rawdir+'*Raw-'+fil+'-001.fits')
         else:
             # capture output
-            files = subprocess.run(['find',rawdir,'-name','\*-001.fits','-mmin','+30'],capture_output=True)
-            #spawn,'find '+rawdir+' -name \*-001.fits -mmin +30',files
+            files = subprocess.check_output(['find '+rawdir+' -name \*-001.fits -mmin +30'],shell=True)
+            files = files.split('\n')
+        nfiles = len(files)
 
-        platenames = strarr(n_elements(files))
-        fmiss1 = open(rawdir+'/missingbundled','w')
-        fmiss2 = open(outdir+'/'+str(mjd)+'.missingbundled','w')
-        #openw,1,rawdir+'/missingbundled'
-        #openw,2,outdir+'/'+cmjd+'.missingbundled'
-        for i in range(len(files)):
-            if files[i]=='':
+        platenames = np.zeros(nfiles,(np.str,100))
+        fmiss1 = open(rawdir+'missingbundled','w')
+        fmiss2 = open(outdir+str(mjd)+'.missingbundled','w')
+        chips = ['a','b','c']
+        for i in range(nfiles):
+            if files[i]!='':
                 # parse out filenumber
                 name = os.path.basename(files[i])
                 words = name.split('-')
                 filenumber = words[1]
                 # if .apz file exists, assume all is already done OK (unless /clobber specified)
                 # otherwise, run quickred
-                outfiles = load('R',num=filenumber,chip=['a','b','c'])
-                #outfiles = apogee_filename('R',num=filenumber,chip=['a','b','c'])
+                outfiles = [outdir+'apR-'+c+'-'+filenumber+'.apz' for c in chips]
                 ex = [os.path.exists(o) for o in outfiles]
                 if np.sum(ex) != 3 or clobber:
                     fmiss1.write(os.path.basename(files[i]))
                     fmiss2.write(os.path.basename(files[i]))                    
-                if os.path.exists(outdir)==False:
-                    os.mkdir(outdir)
-                cubefiles = apqbundle.bundle(filenumber,indir=rawdir,outdir=outdir,compress=True,clobber=True)
-                #APQBUNDLE,filenumber,indir=rawdir,outdir=outdir,error=bundle_error,/clobber
-                #cubefiles = outdir+os.path.basename(outfiles).replace('.apz','.fits')
-                #cubefiles = outdir+file_basename(outfiles,'.apz')+'.fits'
-                #apzip.apzip(cubefiles)
-                ##apzip,cubefiles
-                #for c in cubfiles:
-                #    if os.path.exists(c): os.remove(c)
-                #FILE_DELETE,cubefiles,/verbose,/allow
-            else:
-                print(' done ',outfiles)
-
+                    cubefiles = apqbundle.bundle(filenumber,indir=rawdir,outdir=outdir,compress=True,clobber=True)
+                else:
+                    print(' done ',outfiles)
 
         # Get header for PLATE id of this file
         if os.path.exists(outfiles[2]):
             head = fits.getheader(outfiles[2],1)
             platenames[i] = head['NAME']
             #platenames[i]=sxpar(head,'NAME')
-        endif
-        endif
-        endfor
         fmiss1.close()
         fmiss2.close()
 
-        dfdata = subprocess.run(['df','/data-ics','/data-ql','/data'],capture_output=True)
-        #spawn,'df /data-ics /data-ql /data',dfdata
-        writelines(rawdir+'/df',dfdata)
+        dfdata = subprocess.check_output(['df','/data-ics','/data'],shell=False)
+        dfdata = dfdata.split('\n')
+        writelines(rawdir+'df',dfdata)
 
         # With copyplug, copy over the plates used on this night
         if copyplug:
-            plates = platenames[uniq(platenames,sort(platenames))]
+            plates = np.unique(platenames)
+            plates = plates[plates!='']
             for iplate in range(len(plates)):
                 pdate = os.path.basename(plates[iplate]).split('-')
                 if len(pdate)>1:
                     date = pdate[1]
+                    # /scan not mounted on sdss5-mwm
                     print('/scan/'+date+'/'+'plPlugMapM-'+plates[iplate]+'.par')
                     if os.path.exists('/scan/'+date+'/'+'plPlugMapM-'+plates[iplate]+'.par'):
                         shutil.copyfile('/scan/'+date+'/'+'plPlugMapM-'+plates[iplate]+'.par',outdir)
@@ -359,24 +373,28 @@ def apcheck(mjd=None,today=None,clobber=True,nomd5=False,doall=False,copyplug=Fa
                         #file_chmod,outdir+'plPlugMapA-'+plates[iplate]+'.par',/g_write
 
         # Move quickred files
-        reddir = '/data/apogee/quickred/'+str(mjd)+'/'
-        if doall:
-            shutil.movefile(outdir+'/ap?D*.fits*',reddir)
+        #reddir = '/data/apogee/quickred/'+str(mjd)+'/'
+        #if doall:
+        #    redfiles = glob(reddir+'ap*')
+        #    shutil.movefile(outdir+'/ap?D*.fits*',reddir)
         #if keyword_set(all) then spawn,'mv '+outdir+'/ap?D*.fits* '+reddir
         
-        # make HTML log using apglist
-        if not keyword_set(nolog):
-            mkhtml()
-
+        # Make HTML log using apglist
+        if nolog==False:
+            mkhtml(mjd,outdir)
 
         if condition==1:
-            time.sleep(loop)
+            time.sleep(1)
 
     # Remove any files from failed bundling
-    files = glob(outdir+'apzip.*')
-    if len(files)>0 and files[0]!='':
-        for f in files:
+    badfiles = glob(outdir+'apzip.*')
+    if len(badfiles)>0:
+        for f in badfiles:
             os.remove(f)
+
+    # Make a checksum of all of the files
+    if nomd5==False:
+        mkmjd5sum(mjd,outdir)
 
             
 def apglist(inp=None,fields=['DATE-OBS','NREAD','FILENAME','COMMENT'],
@@ -417,19 +435,33 @@ def apglist(inp=None,fields=['DATE-OBS','NREAD','FILENAME','COMMENT'],
     nfiles = len(files)
     if nfiles==0:
         print('No files')
+        # Write minimal html file
+        if outname is not None:
+            fhtml = open(outname+'.html','w')
+            print('Writing output to file ',outname)
+            fhtml.write('<HTML><BODY> <H2><CENTER> APOGEE LOG\n')
+            if mjd is not None:
+                tm = Time(mjd+2400000.5,format='jd')
+                date = tm.datetime.strftime('%Y/%m/%d')
+                fhtml.write(date+' (MJD='+str(mjd)+')\n')
+            fhtml.write('</CENTER></H2>\n')
+            fhtml.write('<p>\n')
+            fhtml.write('<H2>NO EXPOSURES</H2>\n')
+            fhtml.write('</body></html>\n')
+            fhtml.close()
         return
 
     # Where are we writing
     if outname is not None:
-        f = open(outname[0],'w')
-        fhtml = open(outname[0]+'.html')
-        print('Writing output to file ',outname[0])
-        fhtml.write('<HTML><BODY> <H2><CENTER> APOGEE LOG')
-        daycnv,mjd+2400000.5,yy,mm,dd
-        date = str(mm)+'/'+str(dd).strip()+'/'+str(yy).strip()
+        ff = open(outname,'w')
+        fhtml = open(outname+'.html','w')
+        print('Writing output to file ',outname)
+        fhtml.write('<HTML><BODY> <H2><CENTER> APOGEE LOG\n')
         if mjd is not None:
-            fhtml.write(date,'(MJD='+str(mjd)+')')
-        fhtml.write('</CENTER></H2><TABLE BORDER=2><TR>')
+            tm = Time(mjd+2400000.5,format='jd')
+            date = tm.datetime.strftime('%Y/%m/%d')
+            fhtml.write(date+' (MJD='+str(mjd)+')\n')
+        fhtml.write('</CENTER></H2><TABLE BORDER=2><TR>\n')
 
     # Get comments from a comment file if specified
     ncom = 0
@@ -459,12 +491,14 @@ def apglist(inp=None,fields=['DATE-OBS','NREAD','FILENAME','COMMENT'],
     lenbases = [len(b)+2 for b in bases]
 
     # Get the array of format keys and header line
-    headline = string('NUM',format='(A-4)')+' '+string('FILENAME',format='(A-'+strtrim(max(lenbases)+2,2)+')')
-    fhtml.write('<TD>FILENAME')
+    fmt1 = '%-4s %-'+str(np.max(np.array(lenbases))+2)+'s'
+    headline = fmt1 % ('NUM','FILENAME')
+    if outname is not None:
+        fhtml.write('<TH>FILENAME</TH>\n')
     fmtdict = {'DATE-OBS':'%-25s', 'OBJECT':'%-10s', 'NREAD':'%-6d', 'NFRAMES':'%-8d',
                'EXPTIME':'%-10.2f','ORIGNAME':'%-25s','FILENAME':'%-20s','FILTER':'%-10s',
                'FILTER1':'%-10s','EXPTYPE':'%-14s','PLATEID':'%-10s','LAMPQRTZ':'%-1d',
-               'LAMPTHAR':'%-1d','LAMPUNE':'%-1d','COMMENT':'%-60s'}
+               'LAMPTHAR':'%-1d','LAMPUNE':'%-1d','SECZ':'%-10.7f','COMMENT':'%-60s'}
     fmtarr = []
     for j in range(nfields):
         if fields[j] in fmtdict.keys():
@@ -474,21 +508,33 @@ def apglist(inp=None,fields=['DATE-OBS','NREAD','FILENAME','COMMENT'],
         fmtarr.append(fmt)
         # Get the number of characters
         fmtlen = len(fmt)
-        flen = fmt[3:fmtlen-3]
+        if fmt.find('.')>-1:
+            flen = int(fmt[2:fmt.find('.')])
+        else:
+            flen = int(fmt[2:fmtlen-1])
         if fields[j].find('LAMP')>-1:
             fline = fields[j][4:]
         else:
             fline = fields[j]
         if fline.find('DATE-OBS')>-1:
             fline = 'UT'
-        headline += 'A-'+str(flen) % fline
-        #headline += string(fline,format='(A-'+strtrim(len,2)+')')
-        fhtml.write('<TD>'+fline)
-        
+        if len(fline)>flen:
+            fmt1 = '%-.'+str(flen)+'s'
+        else:
+            fmt1 = '%-'+str(flen)+'s'
+        headline += fmt1 % fline
+        if outname is not None:
+            fhtml.write('<TH>'+fline+'</TH>\n')
+
     headlen = len(headline)
-    f.write(headlen*'-')
-    f.write(headline)
-    f.write(headlen*'-')
+    if outname is not None:
+        ff.write(headlen*'-'+'\n')
+        ff.write(headline+'\n')
+        ff.write(headlen*'-'+'\n')
+    else:
+        print(headlen*'-')
+        print(headline)
+        print(headlen*'-')
 
     oldcomment = ''
     # Loop through the files
@@ -503,91 +549,99 @@ def apglist(inp=None,fields=['DATE-OBS','NREAD','FILENAME','COMMENT'],
         head = fits.getheader(files[i],num_exten)
         head1 = fits.getheader(files[i],num_exten+1)        
         base = os.path.basename(files[i])
-        line = ('%-4d %-'+str(np.max(np.array(lenbases))+2)+'s' % (i+1,base))
-        #line = string(i+1,format='(I-4)')+' '+string(base,format='(A-'+strtrim(max(lenbases)+2,2)+')')
+        fmt1 = '%-4d %-'+str(np.max(np.array(lenbases))+2)+'s'
+        line = fmt1 % (i+1,base)
         basecomponents = base.split('-')
         apid = os.path.basename(basecomponents[2])
         if apid.endswith('.apz'):  # trim off .apz extension
             apid = apid[:-4]
-        apnum = apid.astype(int)
+        apnum = np.array(apid).astype(int)
         apnum = apnum % 1000
 
-    # Add pre-exposure comment if provided
-    kcom = -1
-    if ncom>0:
-        kcom, = np.where(icom==apnum)
-        for kk in range(len(kcom)):
-            if kcom[kk]>=0:
-                if scomment[kcom[kk]]=='-':
-                    fhtml.write('<TR><TD COLSPAN='+str(nfields+1)+' BGCOLOR=lightyellow>'+str(comment[kcom[kk]]))
-    fhtml.write('<TR><TD>'+str(apid))
+        # Add pre-exposure comment if provided
+        kcom = []
+        if outname is not None:
+            if ncom>0:
+                kcom, = np.where(icom==apnum)
+                for kk in range(len(kcom)):
+                    if kcom[kk]>=0:
+                        if scomment[kcom[kk]]=='-':
+                            fhtml.write('<TR><TD COLSPAN='+str(nfields+1)+' BGCOLOR=lightyellow>'+str(comment[kcom[kk]])+'\n')
+            fhtml.write('<TR><TD>'+str(apid)+'</TD>\n')
 
-    # Loop over the fields/keywords to print out
-    for j in range(nfields):
-        value = head.get(fields[j])
+        # Loop over the fields/keywords to print out
+        for j in range(nfields):
+            value = head.get(fields[j])
 
-        # Get DATE-OBS from first read
-        if fields[j]=='DATE-OBS':
-            value = head1.get(fields[j])
-            comp = value.split('T')
-            value = comp[1]
-        # Get airmass from SECZ, or ARMASS if SECZ doesn't exist
-        elif fields[j]=='SECZ':
-            value = head1.get('ALT')
-            sz = np.size(value)
-            if value is not None and (sz==4 or sz==5):
-                value = 1./np.cos((90-value)*3.14159/180.)
-            else:
-                value = head1.get('ARMASS')
+            # Get DATE-OBS from first read
+            if fields[j]=='DATE-OBS':
+                value = head1.get(fields[j])
+                comp = value.split('T')
+                value = comp[1]
+            # Get airmass from SECZ, or ARMASS if SECZ doesn't exist
+            elif fields[j]=='SECZ':
+                value = head1.get('ALT')
+                sz = np.size(value)
+                if value is not None and type(value) is float or type(value) is int:
+                    value = 1./np.cos((90-value)*3.14159/180.)
+                else:
+                    value = head1.get('ARMASS')
+                    if value is None:
+                        value = ''
+            elif fields[j]=='OBSCMNT':
+                value = head1.get(fields[j])
+                if value==oldcomment:
+                    value = ''
+                else:
+                    oldcomment = value
+
+            if value is None:
+                value = ''
+
+            # Trim .fits from FILENAME
+            if fields[j]=='FILENAME':
+                value = os.path.basename(value)
+                if value.endswith('.fits'):
+                    value = value[:-5]
+
+            if fields[j]=='COMMENT':
+                value = head.get('COMMENT')
                 if value is None:
                     value = ''
-        elif fields[j]=='OBSCMNT':
-            value = head1.get(fields[j])
-            if value==oldcomment:
-                value = ''
-            else:
-                oldcomment = value
+                for kk in range(len(kcom)):
+                    if kcom[kk]>=0:
+                        if scomment[kcom[kk]] != '+' and scomment[kcom[kk]] != '-':
+                            value += comment[kcom[kk]]
+            if fields[j].find('LAMP')>-1:
+                value = int(value)
+            svalue = str(value).strip()
+            try:
+                if fmtarr[j].find('d')>-1:
+                    svalue = int(svalue)
+                elif fmtarr[j].find('f')>-1:
+                    svalue = float(svalue)
+                sout = fmtarr[j] % svalue
+            except:
+                pass
+            line += sout
+            if outname is not None:
+                fhtml.write('<TD>'+sout+'</TD>\n')
 
-        if value is None:
-            value = ''
-
-        # Trim .fits from FILENAME
-        if fields[j]=='FILENAME':
-            value = os.path.basename(value)
-            if value.endswith('.fits'):
-                value = value[:-5]
-
-        # sxpar has problems with the COMMENT keyword
-        # because it interprets it like a HISTORY line
-        if fields[j]=='COMMENT':
-            ind_comment, = np.where(shead[0:9]=='COMMENT =')
-            if len(ind_comment):
-                txt = head[ind_comment[0]:9]
-                #txt = strmid(head[ind_comment],9)
-                tmp_head = [head[0:1],'COMMENT1='+txt,'END'+replicate(' ',77)]  # make temporary header
-                value = sxpar(tmp_head,'COMMENT1')
-            else:
-                value = ''
+        if outname is not None:
+            ff.write(line+'\n')
+        else:
+            print(line)
+        # Add post-exposure comment if provided
+        if outname is not None:
             for kk in range(len(kcom)):
                 if kcom[kk]>=0:
-                    if scomment[kcom[kk]] != '+' and scomment[kcom[kk]] != '-':
-                        value += comment[kcom[kk]]
-        if fields[j].find('LAMP')>-1:
-            value = int(value)
-        svalue = str(value).strip()
-        line += fmtarr[j] % svalue
-        fhtml.write('<TD>'+svalue)
+                    if scomment[kcom[kk]] == '+':
+                        fhtml.write('<TR><TD COLSPAN='+str(nfields+1)+' BGCOLOR=lightyellow>'+str(comment[kcom[kk]])+'\n')
 
-    f.write(line)
-    # Add post-exposure comment if provided
-    for kk in range(len(kcom)):
-        if kcom[kk]>=0:
-            if scomment[kcom[kk]] == '+':
-                fhtml.write('<TR><TD COLSPAN='+str(nfields+1)+' BGCOLOR=lightyellow>'+str(comment[kcom[kk]]))
-    f.write(headlen*'-')
+    ff.write(headlen*'-'+'\n')
 
     # Close the file
     if outname is not None:
-        f.close()
-        fhtml.write('</table></body></html>')
+        ff.close()
+        fhtml.write('</table></body></html>\n')
         fhtml.close()

@@ -272,6 +272,10 @@ def do_quickred(args,plugfile,rawdir,dither_named):
                       dither_named)
             print(reply)
             actor.bcast.inform(reply)
+
+            # Run script to make "Eddie" files
+            makeEddieFiles(expid=framenum, nfiber=300, overwrite=True, apqPath=outfile) #, configPath=None)
+
             return coefstr
         else:
             print('Not running quickred on exptype = ',exptype)

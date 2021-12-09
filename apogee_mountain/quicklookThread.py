@@ -269,7 +269,7 @@ def do_quickred(args,plugfile,rawdir,dither_named):
             actor.bcast.inform(reply)
 
             # Run script to make "Eddie" files
-            makeEddieFiles.makeEddieFiles(expid=framenum, nfiber=300, overwrite=True, apqPath=outfile) #, configPath=None)
+            makeEddieFiles.makeEddieFiles(expid=framenum,overwrite=True)
 
             return coefstr
         else:

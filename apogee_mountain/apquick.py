@@ -441,7 +441,7 @@ def skysub(spec,plugmap):
         fibermap = plugmap['FIBERMAP']
         # get objtype from the targeting information in sdssv_apogee_target0
         sfibs, = np.where( (fibermap['fiberId']>=0) & (fibermap['spectrographId']==2) &
-                           (bmask.is_bit_set(fibermap['sdssv_apogee_target0'],0)==1))
+                           (fibermap['category']=='SKY'))
         
     skyindex = 300-fibermap[sfibs]['fiberId']
     # Calculate the median sky spectrum
@@ -512,10 +512,12 @@ def snrcat(spec,plugmap):
             cat['hmag'][fiberindex] = fibermap[fibs]['h_mag']
             cat['catalogid'][fiberindex] = fibermap[fibs]['catalogid']
             cat['objtype'][fiberindex] = 'OBJECT'   # default
-            skyind = bmask.is_bit_set(fibermap['sdssv_apogee_target0'][fibs],0)==1    # SKY
+            skyind = fibermap['category'][fibs]=='SKY'
+            #skyind = bmask.is_bit_set(fibermap['sdssv_apogee_target0'][fibs],0)==1    # SKY
             if np.sum(skyind)>0:
                 cat['objtype'][fiberindex[skyind]] = 'SKY'
-            tellind = bmask.is_bit_set(fibermap['sdssv_apogee_target0'][fibs],1)==1   # HOT_STD/telluric
+            tellind = fibermap['category'][fibs]=='HOT_STD'
+            #tellind = bmask.is_bit_set(fibermap['sdssv_apogee_target0'][fibs],1)==1   # HOT_STD/telluric
             if np.sum(tellind)>0:
                 cat['objtype'][fiberindex[tellind]] = 'HOT_STD'
         cat['ra'][fiberindex] = fibermap[fibs]['ra']

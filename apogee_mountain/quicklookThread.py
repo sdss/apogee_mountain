@@ -110,11 +110,6 @@ def writedb(cat,coefstr,exposure_pk,tablename,dither_named='?'):
         print(tablename+' not supported')
 
 
-def do_getconfig(cmd, configid):
-    """ Grab new configuration targeting information."""
-    pass
-
-
 def do_quicklook(args,plugfile):
     """ Run APOGEE quicklook on a new read."""
     # run apquick.py
@@ -327,8 +322,8 @@ def main(in_queue,reply_queue):
             elif msg == 'PLUGMAPINFO':
                 cmd, plate, fscan_mjd, fscan_id, plugfile = args 
 
-            #elif msg == 'CONFIG':
-            #    success = do_getconfig(args)
+            elif msg == 'CONFIGINFO':
+                cmd, config_id, plugfile = args 
 
             elif msg == 'DITHERPOSITION':
                 cmd, ditherpix, dither_named = args

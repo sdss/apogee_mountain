@@ -683,7 +683,8 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=11.0,plugfile=None,nc
     if config['apogee_mountain'].get('plugmap_dir') is not None:
         plugdir = config['apogee_mountain'].get('plugmap_dir')
     else:
-        plugdir = '/data/apogee/plugmaps/'
+        plugdir = os.environ['SDSSCORE_DIR']+'apo/summary_files/'
+        #plugdir = '/data/apogee/plugmaps/'
     # Load the reads
     bframes,eframes,nreads = loadframes(rawdir,framenum,2,lastread=lastread)
     if bframes is None:
@@ -706,6 +707,7 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=11.0,plugfile=None,nc
     err = noisemodel(im,nreads,rdnoise,gain)
     frame = Frame("",head,im,framenum,0)
     frame.err = err
+    # Add some important values to the header
     frame.head['FRAMENUM'] = framenum
     # Load the trace information
     psffiles = np.sort(glob(psfdir+'/apPSF-b-????????.fits'))
@@ -723,12 +725,19 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=11.0,plugfile=None,nc
     spec = boxextract(frame,tracestr,xlo=xlo,xhi=xhi)
     # Load the plugmap file
     if plugfile is None:
-        plugfile = plugdir+'plPlugMapA-'+head['name']+'.par'
+        plugfile = plugdir+'confSummary-'+str(head['configid'])+'.par'
+        #plugfile = plugdir+'plPlugMapA-'+head['name']+'.par'
     if os.path.exists(plugfile) is False:
         print(plugfile+' NOT FOUND')
         plugmap = None
     else:
         plugmap = yanny.yanny(plugfile)
+    # Add some important configuration values to the header
+    if plugmap is not None:
+        frame.head['CONFIGID'] = plugmap.get('configuration_id')
+        frame.head['DESIGNID'] = plugmap.get('design_id')
+        frame.head['FIELDID'] = plugmap.get('field_id')
+        frame.head['CONFIGFL'] = plugfile
     # Subtract the sky
     if exptype == 'OBJECT' and plugmap is not None:
         subspec = skysub(spec,plugmap)

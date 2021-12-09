@@ -88,7 +88,7 @@ def makeEddieFiles(expid=None, overwrite=False):
     out['spectroflux_ivar'] =  1 / ((apq['err'] * gain / exptime) ** 2)
 
     # If science frame, read in the configuration file, find APOGEE fibers, and sort by fiberid
-    if (configid != -1) & (configid is not None):
+    if (configid != -1) and (configid is not None) and (configid != ''):
         configPath = configBase + 'confSummary-' + str(configid) + '.par'
         if os.path.exists(configPath) == False: sys.exit('Problem: could not find ' + configPath)
         conf = yanny.yanny(configPath, np=True)

@@ -9,7 +9,7 @@ import os
 import traceback
 import threading
 from astropy.io import fits
-from . import apquick,thumbnail
+from . import apquick,thumbnail,makeEddieFiles
 from . import config  # import the loaded config
 
 from peewee import (Model, PostgresqlDatabase, FloatField,
@@ -269,7 +269,7 @@ def do_quickred(args,plugfile,rawdir,dither_named):
             actor.bcast.inform(reply)
 
             # Run script to make "Eddie" files
-            makeEddieFiles(expid=framenum, nfiber=300, overwrite=True, apqPath=outfile) #, configPath=None)
+            makeEddieFiles.makeEddieFiles(expid=framenum, nfiber=300, overwrite=True, apqPath=outfile) #, configPath=None)
 
             return coefstr
         else:

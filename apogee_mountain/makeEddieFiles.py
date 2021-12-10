@@ -31,13 +31,6 @@ def makeEddieFiles(expid=None, overwrite=False):
     apqPath = apqBase + str(mjd) + '/' + 'apq-' + str(expid) + '.fits'
     if os.path.exists(apqPath) == False: sys.exit('Problem: could not find ' + apqPath)
 
-    # Output file name
-    outfile = os.path.dirname(apqPath) + '/EddieFileAPOGEE-' + str(expid) + '.fits'
-    if os.path.exists(outfile):
-        if overwrite is False:
-            print('Output file ' + os.path.basename(outfile) + ' already exists.')
-            sys.exit('Set "overwrite=True" to remake the file.')
-
     # Read the apq file and sort it by fiberid
     apq = fits.getdata(apqPath, 2)
     apqhdr = fits.getheader(apqPath)
@@ -49,6 +42,14 @@ def makeEddieFiles(expid=None, overwrite=False):
     exptype = apqhdr['exptype']
     exptime = apqhdr['exptime']
     configid = apqhdr['configid']
+    fieldid = apqhdr['fieldid']
+
+    # Output file name
+    outfile = os.path.dirname(apqPath) + '/ditherAPOGEE-' + str(expid) + '-'+str(fieldid)+'.fits'
+    if os.path.exists(outfile):
+        if overwrite is False:
+            print('Output file ' + os.path.basename(outfile) + ' already exists.')
+            sys.exit('Set "overwrite=True" to remake the file.')
 
     # Set up output structure
     dt = np.dtype([('expid',            np.int64),

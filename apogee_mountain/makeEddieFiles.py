@@ -7,7 +7,6 @@ from astropy.table import Table
 from sdss.utilities import yanny
 
 apqBase = '/data/apogee/quickred/'
-configBase = '/home/sdss5/software/sdsscore/main/apo/summary_files/0000XX/'
 gain = 1.9
 
 """  do module load apogeeql before running this script  """
@@ -22,6 +21,8 @@ def makeEddieFiles(expid=None, overwrite=False):
             expid = int(expid)
         except:
             sys.exit('The expid should be an integer. Try again.')
+
+    configBase = os.environ['SDSSCORE_DIR']+'/apo/summary_files/'
 
     # Construct MJD from exposure ID
     mjd = '{:05d}'.format(int((expid - expid % 10000 ) / 10000) + 55562)
@@ -54,23 +55,23 @@ def makeEddieFiles(expid=None, overwrite=False):
                    ('exptime',          np.float64),
                    ('mjd_obs',          np.int32),
                    ('camera',           'S10'),
-                   ('targetid',         'S20', nfiber),
-                   ('target_ra',        np.float64, nfiber),
-                   ('target_dec',       np.float64, nfiber),
-                   ('fiber',            np.int32, nfiber),
-                   ('objtype',          'S10', nfiber),
-                   ('flux_g',           np.float64, nfiber), # will remain zeros
-                   ('flux_r',           np.float64, nfiber), # will remain zeros
-                   ('flux_z',           np.float64, nfiber), # will remain zeros
-                   ('hmag',             np.float64, nfiber),
-                   ('spectroflux',      np.float64, nfiber),
-                   ('spectroflux_ivar', np.float64, nfiber),
-                   ('delta_x_arcsec',   np.float64, nfiber),
-                   ('delta_y_arcsec',   np.float64, nfiber),
-                   ('xfocal',           np.float64, nfiber),
-                   ('yfocal',           np.float64, nfiber)])
+                   ('targetid',         'S20'),
+                   ('target_ra',        np.float64),
+                   ('target_dec',       np.float64),
+                   ('fiber',            np.int32),
+                   ('objtype',          'S10'),
+                   ('flux_g',           np.float64), # will remain zeros
+                   ('flux_r',           np.float64), # will remain zeros
+                   ('flux_z',           np.float64), # will remain zeros
+                   ('hmag',             np.float64),
+                   ('spectroflux',      np.float64),
+                   ('spectroflux_ivar', np.float64),
+                   ('delta_x_arcsec',   np.float64),
+                   ('delta_y_arcsec',   np.float64),
+                   ('xfocal',           np.float64),
+                   ('yfocal',           np.float64)])
 
-    out = np.zeros(1,dtype=dt)
+    out = np.zeros(nfiber,dtype=dt)
     # Basic exposure info
     out['expid'] =             expid
     out['exptime'] =           exptime
@@ -89,28 +90,31 @@ def makeEddieFiles(expid=None, overwrite=False):
 
     # If science frame, read in the configuration file, find APOGEE fibers, and sort by fiberid
     if (configid != -1) and (configid is not None) and (configid != ''):
-        configPath = configBase + 'confSummary-' + str(configid) + '.par'
+        configgrp = '{:0>4d}XX'.format(int(configid) // 100)
+        configPath = configBase + configgrp + '/confSummary-' + str(configid) + '.par'
         if os.path.exists(configPath) == False: sys.exit('Problem: could not find ' + configPath)
         conf = yanny.yanny(configPath, np=True)
         fibermap = conf['FIBERMAP']
         #apogee, = np.where(conf['FIBERMAP']['spectrographId'] == 2)
-        apogee, = np.where(np.array(fibermap['fiberType']).astype(str) == 'APOGEE')
+        apogee, = np.where((np.array(fibermap['fiberType']).astype(str) == 'APOGEE') & (fibermap['fiberId']>0))
         if len(apogee) < 1:
-            sys.exit('Problem: no APOGEE fibers in ' + configPath)
-
+            print('Problem: no APOGEE fibers in ' + configPath)
+            return
+            
         fiberid = np.array(fibermap['fiberId'])[apogee]
-        gd, = np.where(fiberId > 0)
-        fiberOrd = np.argsort(fiberid[gd])
-        xfocal = np.array(fibermap['xFocal'])[apogee][gd][fiberOrd]
-        yfocal = np.array(fibermap['yFocal'])[apogee][gd][fiberOrd]
-        delta_ra = np.array(fibermap['delta_ra'])[apogee][gd][fiberOrd]
-        delta_dec = np.array(fibermap['delta_dec'])[apogee][gd][fiberOrd]
+        xfocal = np.array(fibermap['xFocal'])[apogee]
+        yfocal = np.array(fibermap['yFocal'])[apogee]
+        delta_ra = np.array(fibermap['delta_ra'])[apogee]
+        delta_dec = np.array(fibermap['delta_dec'])[apogee]
+
+        # Match up fiberIds
+        vals, ind1, ind2 = np.intersect1d(out['fiber'],fiberid,return_indices=True)
 
         # Info from configuration file
-        out['xfocal'] =            xfocal
-        out['yfocal'] =            yfocal
-        out['delta_x_arcsec'] =    delta_ra
-        out['delta_y_arcsec'] =    delta_dec
+        out['xfocal'][ind1] =            xfocal[ind2]
+        out['yfocal'][ind1] =            yfocal[ind2]
+        out['delta_x_arcsec'][ind1] =    delta_ra[ind2]
+        out['delta_y_arcsec'][ind1] =    delta_dec[ind2]
 
     # Write the fits file to disk
     Table(out).write(outfile, overwrite=True)

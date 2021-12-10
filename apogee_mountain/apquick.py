@@ -442,15 +442,21 @@ def skysub(spec,plugmap):
         # get objtype from the targeting information in sdssv_apogee_target0
         sfibs, = np.where( (fibermap['fiberId']>=0) & (fibermap['spectrographId']==2) &
                            (fibermap['category']=='SKY'))
-        
-    skyindex = 300-fibermap[sfibs]['fiberId']
-    # Calculate the median sky spectrum
-    skyspec = np.median(spec.flux[skyindex,:],axis=0)
-    # Subtract from all fibers
-    nspec,ncol = spec.flux.shape
-    # Make new object
-    subspec = SpecFrame(spec.flux,spec.err,spec.head,spec.framenum)
-    for i in range(nspec): subspec.flux[i,:] -= skyspec
+
+    # We have sky fibers
+    if len(sfibs)>0:
+        skyindex = 300-fibermap[sfibs]['fiberId']
+        # Calculate the median sky spectrum
+        skyspec = np.median(spec.flux[skyindex,:],axis=0)
+        # Subtract from all fibers
+        nspec,ncol = spec.flux.shape
+        # Make new object
+        subspec = SpecFrame(spec.flux,spec.err,spec.head,spec.framenum)
+        for i in range(nspec): subspec.flux[i,:] -= skyspec
+    # No sky fibers
+    else:
+        subspec = SpecFrame(spec.flux,spec.err,spec.head,spec.framenum)
+
     return subspec
 
 
@@ -677,7 +683,7 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=11.0,plugfile=None,nc
     if config['apogee_mountain'].get('redux_dir') is not None:
         redux_dir = config['apogee_mountain'].get('redux_dir')
     else:
-        redux_dir = '/data/apogee/redux/'
+        redux_dir = '/data/apogee/spectro/redux/'
     caldir = redux_dir+'cal/'
     psfdir = caldir+'psf/'
     detdir = caldir+'detector/'
@@ -733,7 +739,7 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=11.0,plugfile=None,nc
             print(plugfile+' NOT FOUND')
             plugmap = None
         else:
-            plugmap = yanny.yanny(plugfile)
+            plugmap = yanny.yanny(plugfile,np=True)
     # Add some important configuration values to the header
     if plugmap is not None:
         frame.head['CONFIGID'] = plugmap.get('configuration_id')

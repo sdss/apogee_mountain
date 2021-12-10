@@ -613,7 +613,10 @@ def apglist(inp=None,fields=['DATE-OBS','NREAD','FILENAME','COMMENT'],
                         if scomment[kcom[kk]] != '+' and scomment[kcom[kk]] != '-':
                             value += comment[kcom[kk]]
             if fields[j].find('LAMP')>-1:
-                value = int(value)
+                try:
+                    value = int(value)
+                except:
+                    pass
             svalue = str(value).strip()
             try:
                 if fmtarr[j].find('d')>-1:

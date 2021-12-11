@@ -523,6 +523,12 @@ def apglist(inp=None,fields=['DATE-OBS','NREAD','FILENAME','COMMENT'],
             fline = fields[j][4:]
         else:
             fline = fields[j]
+        if fields[j]=='CONFIGID':
+            fline = 'CONFIG'
+        if fields[j]=='DESIGNID':
+            fline = 'DESIGN'
+        if fields[j]=='FIELDID':
+            fline = 'FIELD'
         if fline.find('DATE-OBS')>-1:
             fline = 'UT'
         if len(fline)>flen:

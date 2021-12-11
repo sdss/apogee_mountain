@@ -177,9 +177,16 @@ def mkhtml(mjd,outdir):
     #                   'TLSDETB'],outname=outdir+str(mjd)+'.log',mjd=mjd,comfile='/home/apogee/apcomments/'+str(mjd)+'.comments')
     #    shutil.copy('/home/apogee/apcomments/'+cmjd+'.comments '+outdir)
     #else:
-    apglist(files,['DATE-OBS','NREAD','EXPTYPE','LAMPQRTZ','LAMPTHAR','LAMPUNE','PLATEID',
-                   'SECZ','SEEING','OBSCMNT','COMMENT','COLLPIST','COLPITCH','DITHPIX',
-                   'TCAMMID','TLSDETB'],outname=outdir+str(mjd)+'.log',mjd=mjd)
+    # SDSS-V FPS era
+    if mjd>=59556:
+        apglist(files,['DATE-OBS','NREAD','EXPTYPE','LAMPQRTZ','LAMPTHAR','LAMPUNE','CONFIGID',
+                       'DESIGNID','FIELDID','SECZ','SEEING','OBSCMNT','COMMENT','COLLPIST','COLPITCH','DITHPIX',
+                       'TCAMMID','TLSDETB'],outname=outdir+str(mjd)+'.log',mjd=mjd)
+    else:
+        apglist(files,['DATE-OBS','NREAD','EXPTYPE','LAMPQRTZ','LAMPTHAR','LAMPUNE','PLATEID',
+                       'SECZ','SEEING','OBSCMNT','COMMENT','COLLPIST','COLPITCH','DITHPIX',
+                       'TCAMMID','TLSDETB'],outname=outdir+str(mjd)+'.log',mjd=mjd)
+
     shutil.copy(outdir+str(mjd)+'.log.html','/home/sdss5/apogee_logs/')
 
     

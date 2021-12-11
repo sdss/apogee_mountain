@@ -638,7 +638,7 @@ def apglist(inp=None,fields=['DATE-OBS','NREAD','FILENAME','COMMENT'],
                     svalue = float(svalue)
                 sout = fmtarr[j] % svalue
             except:
-                pass
+                sout = svalue
             line += sout
             if outname is not None:
                 fhtml.write('<TD>'+sout+'</TD>\n')

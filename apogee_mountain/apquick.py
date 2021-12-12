@@ -295,6 +295,14 @@ def fowler(bframes,eframes):
     # Subtract beginning from end
     im = im_end - im_beg
 
+    # Fix the background level by using the upper and lower edges
+    # first and last 10 rows
+    # Do a linear ramp for each quadrant
+    for i in range(4):
+        med1 = np.median(im[0:10,i*512:(i+1)*512])
+        med2 = np.median(im[-10:,i*512:(i+1)*512])
+        im[:,i*512:(i+1)*512] -= (np.arange(2048).astype(float)*(med2-med1)/2047+med1).reshape(-1,1)
+
     return im
 
 
@@ -782,9 +790,9 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=11.0,plugfile=None,nc
     frame.head['FRAMENUM'] = framenum
     # Use bad pixel mask
     bpmfiles = glob(bpmdir+'/apBPM-b-????????.fits')
-    bpmfiles = np.sort(bpmfiles)
+    bpmfiles = list(np.sort(bpmfiles))
     print('Using '+bpmfiles[-1])
-    bpm = fits.getdata(bpmfiles[-1],1)
+    bpm = fits.getdata(bpmfiles[-1],0)
     frame = bpmfix(frame,bpm)
     # Load the trace information
     psffiles = np.sort(glob(psfdir+'/apPSF-b-*.fits'))
@@ -810,7 +818,7 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=11.0,plugfile=None,nc
             print(plugfile+' NOT FOUND')
             plugmap = None
         else:
-            plugmap = yanny.yanny(plugfile,np=True)
+            plugmap = yanny.yanny(plugfile) #,np=True)
     # Add some important configuration values to the header
     if plugmap is not None:
         frame.head['CONFIGID'] = plugmap.get('configuration_id')
@@ -897,6 +905,8 @@ def writeresults(outfile, frame, sframe, cat, coefstr, compress=False):
 
     print('Final catalog = '+outfile)
 
+    if os.path.exists(outfile): os.remove(outfile)
+
     # HDU0: header only
     head = frame.head
     head.add_history('apogee_mountain version: '+str(__version__))
@@ -947,4 +957,4 @@ def writeresults(outfile, frame, sframe, cat, coefstr, compress=False):
     
     # gzip compress?
     if compress:
-        ret = subprocess.call(['gzip',outfile])    # compress final catalog
+        ret = subprocess.call(['gzip','-f',outfile])    # compress final catalog

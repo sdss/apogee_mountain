@@ -9,7 +9,7 @@ import os
 import traceback
 import threading
 from astropy.io import fits
-from . import apquick,thumbnail,makeEddieFiles
+from . import apquick,thumbnail,makeEddieFiles,qlhtml
 from . import config  # import the loaded config
 
 from peewee import (Model, PostgresqlDatabase, FloatField,
@@ -231,6 +231,9 @@ def do_quickred(args,plugfile,rawdir,dither_named):
 
             # Make thumbnail
             thumbnail.thumbnail(framenum,ext='png')
+
+            # Make quickred plots/html page
+            qlhtml.qlhtml(mjd)
 
             # Send SNR back to STUI
                 

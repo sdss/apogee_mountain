@@ -5,7 +5,7 @@ import numpy as np
 import pdb
 import os
 from pydl.pydlutils.yanny import yanny
-from tools import plots, match
+from holtztools import plots, match
 import matplotlib
 import matplotlib.pyplot as plt
 
@@ -16,6 +16,7 @@ def qlhtml(mjd5) :
     files = glob.glob('/data/apogee/quickred/{:d}/apq*.fits'.format(mjd5))
     fp =open('/data/apogee/quickred/{:d}/{:d}.html'.format(mjd5,mjd5),'w')
     fp.write('<HTML><BODY>\n')
+    fp.write('<H2>Quickred plots for '+str(mjd5)+'</H2>\n')
     fp.write('<TABLE BORDER=2>\n')
 
     for file in np.sort(files) :
@@ -25,7 +26,8 @@ def qlhtml(mjd5) :
         if q[0].header['EXPTYPE'] == 'OBJECT' :
             if not os.path.exists('/data/apogee/quickred/{:d}/apq-{:d}_flux.png'.format(mjd5,im)) :
                 flux(im,hard=True)
-            fp.write('<TR><TD>{:d}<TD><A HREF=apq-{:d}_flux.png> <IMG SRC=apq-{:d}_flux.png WIDTH=800></A>\n'.format(im,im,im))
+            fp.write('<TR><TD>{:d}<TD><A HREF=apq-{:d}_flux.png> <IMG SRC=apq-{:d}_flux.png WIDTH=800></A></TD>\n'.format(im,im,im))
+            fp.write('<TD><A HREF=apRaw-{:d}_thumb.png> <IMG SRC=apRaw-{:d}_thumb.png WIDTH=500></A></TD>\n'.format(im,im))
     fp.write('</TABLE></BODY></HTML>\n')
     fp.close()
 
@@ -50,7 +52,7 @@ def config(cid,specid=2,parent=True) :
 def flux(im,inst='APOGEE',thresh=100,cid=None,hard=False) :
     """ Plots of median flux vs various
     """
-    if hard : backend=matplotlib.backend
+    if hard : backend = 'Agg'
     if inst == 'APOGEE' :
         if isinstance(im,int) :
             # use APOGEE quickred apq files

@@ -1,10 +1,15 @@
+import glob
+import copy
 import pdb
 import os
 import sys
 import numpy as np
 from astropy.io import fits, ascii
 from astropy.table import Table
+from astropy.time import Time
 from sdss.utilities import yanny
+from holtztools import plots
+import matplotlib.pyplot as plt
 
 apqBase = '/data/apogee/quickred/'
 gain = 1.9
@@ -20,7 +25,7 @@ def makeEddieFiles(expid=None, overwrite=False):
         try:
             expid = int(expid)
         except:
-            sys.exit('The expid should be an integer. Try again.')
+            raise ValueError('The expid should be an integer. Try again.')
 
     configBase = os.environ['SDSSCORE_DIR']+'/apo/summary_files/'
 
@@ -29,7 +34,14 @@ def makeEddieFiles(expid=None, overwrite=False):
 
     # Verify existence of apq file corresponding to exposure ID
     apqPath = apqBase + str(mjd) + '/' + 'apq-' + str(expid) + '.fits'
-    if os.path.exists(apqPath) == False: sys.exit('Problem: could not find ' + apqPath)
+    if os.path.exists(apqPath) == False: raise ValueError('Problem: could not find ' + apqPath)
+
+    try : os.mkdir(apqBase+str(mjd)+'/dither') 
+    except OSError : pass
+
+    apq = fits.open(apqPath)
+    if apq[0].header['EXPTYPE'] != 'OBJECT' : return
+    t=Time(apq[0].header['DATE-OBS'])
 
     # Read the apq file and sort it by fiberid
     apq = fits.getdata(apqPath, 2)
@@ -45,16 +57,16 @@ def makeEddieFiles(expid=None, overwrite=False):
     fieldid = apqhdr['fieldid']
 
     # Output file name
-    outfile = os.path.dirname(apqPath) + '/ditherAPOGEE-' + str(expid) + '-'+str(fieldid)+'.fits'
+    outfile = os.path.dirname(apqPath) + '/dither/ditherAPOGEE-' + str(expid) + '-'+str(fieldid)+'.fits'
     if os.path.exists(outfile):
         if overwrite is False:
             print('Output file ' + os.path.basename(outfile) + ' already exists.')
-            sys.exit('Set "overwrite=True" to remake the file.')
+            raise ValueError('Set "overwrite=True" to remake the file.')
 
     # Set up output structure
     dt = np.dtype([('expid',            np.int64),
                    ('exptime',          np.float64),
-                   ('mjd_obs',          np.int32),
+                   ('mjd_obs',          np.float64),
                    ('camera',           'S10'),
                    ('targetid',         'S20'),
                    ('target_ra',        np.float64),
@@ -76,13 +88,13 @@ def makeEddieFiles(expid=None, overwrite=False):
     # Basic exposure info
     out['expid'] =             expid
     out['exptime'] =           exptime
-    out['mjd_obs'] =           int(mjd)
+    out['mjd_obs'] =           t.mjd
     out['camera'] =            'APOGEE'
 
     # Info from apq file
     out['targetid'] =          apq['apogee_id']
-    out['target_ra'] =         apq['ra']
-    out['target_dec'] =        apq['dec']
+    #out['target_ra'] =         apq['ra']
+    #out['target_dec'] =        apq['dec']
     out['fiber'] =             fiberid
     out['objtype'] =           apq['objtype']
     out['hmag'] =              apq['hmag']
@@ -93,7 +105,7 @@ def makeEddieFiles(expid=None, overwrite=False):
     if (configid != -1) and (configid is not None) and (configid != ''):
         configgrp = '{:0>4d}XX'.format(int(configid) // 100)
         configPath = configBase + configgrp + '/confSummary-' + str(configid) + '.par'
-        if os.path.exists(configPath) == False: sys.exit('Problem: could not find ' + configPath)
+        if os.path.exists(configPath) == False: raise ValueError('Problem: could not find ' + configPath)
         conf = yanny.yanny(configPath, np=True)
         fibermap = conf['FIBERMAP']
         #apogee, = np.where(conf['FIBERMAP']['spectrographId'] == 2)
@@ -114,12 +126,100 @@ def makeEddieFiles(expid=None, overwrite=False):
         # Info from configuration file
         out['xfocal'][ind1] =            xfocal[ind2]
         out['yfocal'][ind1] =            yfocal[ind2]
-        out['delta_x_arcsec'][ind1] =    delta_ra[ind2]
-        out['delta_y_arcsec'][ind1] =    delta_dec[ind2]
+        #out['delta_x_arcsec'][ind1] =    delta_ra[ind2]
+        #out['delta_y_arcsec'][ind1] =    delta_dec[ind2]
+
+        # calculate ra and dec offsets and load these plus catalog positions into appropriate columns
+        racat = np.array(fibermap['racat'])[apogee]
+        deccat = np.array(fibermap['deccat'])[apogee]
+        ra = np.array(fibermap['ra'])[apogee]
+        dec = np.array(fibermap['dec'])[apogee]
+        out['delta_x_arcsec'][ind1] =    (ra[ind2]-racat[ind2])*np.cos(float(conf['decCen'])*np.pi/180.)*3600.
+        out['delta_y_arcsec'][ind1] =    (dec[ind2]-deccat[ind2])*3600.
+        out['target_ra'][ind1] =         np.array(fibermap['racat'])[apogee]
+        out['target_dec'][ind1] =        np.array(fibermap['deccat'])[apogee]
 
     # Write the fits file to disk
     Table(out).write(outfile, overwrite=True)
     print('Made ' + outfile)
 
+    bundle(int(mjd),int(fieldid))
+
     return out
 
+def bundle(mjd,field,inst='APOGEE',files=None,suffix='') :
+    """ Routine to bundle up the dither files for an individual field,
+          including making some plots and an HTML summary
+    """
+    if inst == 'APOGEE' : 
+        apqDir = apqBase + str(mjd) + '/' 
+        files = glob.glob(apqDir+'/dither/ditherAPOGEE-*-*'+str(field)+'*.fits')
+        outfile=apqDir+'/dither/ditherAPOGEE{:05d}-{:d}.fits'.format(mjd,field)
+        fp=open(apqDir+'/dither/ditherAPOGEE{:05d}-{:d}.html'.format(mjd,field),'w')
+    else :
+        apqDir = '/data/boss/sos/' + str(mjd) + '/' 
+        if files is None : files = glob.glob(apqDir+'/dither-*-*'+'{:07d}'.format(field)+'*.fits')
+        outfile=apqDir+'/dither/ditherBOSS{:05d}-{:d}{:s}.fits'.format(mjd,field,suffix)
+        fp=open(apqDir+'/dither/ditherBOSS{:05d}-{:d}{:s}.html'.format(mjd,field,suffix),'w')
+
+    # output HTML file
+    fp.write('<HTML><BODY>\n')
+    fp.write('<TABLE BORDER=2>\n')
+
+    # get all of the files for this field
+    all=[]
+    for f in np.sort(files) :
+        data=fits.open(f)[1].data
+  
+        #plots for this exposure
+        fig,ax=plots.multi(3,1,figsize=(12,3))
+        gd=np.where(data['hmag']>0)[0]
+        rad= np.sqrt(data['xfocal']**2+data['yfocal']**2)
+        plots.plotc(ax[0],data['delta_x_arcsec'][gd],data['delta_y_arcsec'][gd],rad[gd],size=10,
+                    xr=[-10,10],yr=[-10,10],xt='delta_x',yt='delta_y',colorbar=True,zt='radius')
+        plots.plotc(ax[1],data['hmag'][gd],2.5*np.log10(data['spectroflux'][gd]),rad[gd],size=10,colorbar=True,
+                    xt='mag',yt='2.5log(flux)',zt='radius')
+        plots.plotc(ax[2],data['xfocal'][gd],data['yfocal'][gd],data['hmag'][gd]+2.5*np.log10(data['spectroflux'][gd]),size=10,
+                    colorbar=True,xt='xfocal',yt='yfocal',zt='zeropoint')
+        fig.tight_layout()
+        fig.savefig(f.replace('.fits','.png'))
+
+        # html
+        f=os.path.basename(f)
+        fp.write('<TR><TD>{:s}<TD><A HREF={:s}> <IMG SRC={:s} SIZE=800></a>\n'.format(
+                f,f.replace('.fits','.png'),f.replace('.fits','.png')))
+
+        plt.close()
+
+        all.append(data)
+
+    fp.write('</TABLE>\n')
+
+    fp.write('<TABLE BORDER=2>\n')
+
+    # bundle all of the exposure into a summary file and output
+    out=Table()
+    for col in all[0].columns :
+        c=[]
+        for exp in all :
+            c.append(exp[col.name])
+        out[col.name] = np.vstack(c).T
+    out.write(outfile,overwrite=True)
+
+    for star in out :
+        fig,ax=plots.multi(1,1,figsize=(4,4))
+        plots.plotp(ax,star['delta_x_arcsec'],star['delta_y_arcsec'],size=20,xr=[-5,5],yr=[-5,5])
+        ax.plot([0,0],[-5,5])
+        ax.plot([-5,5],[0,0])
+        f=outfile.replace('.fits','-{:d}.png'.format(star['fiber'][0]))
+        #f=apqDir+'/dither/ditherAPOGEE{:5d}-{:d}-{:d}.png'.format(mjd,field,star['fiber'][0])
+        fig.savefig(f)
+        plt.close()
+        fp.write('<TR><TD>{:d}<TD>{:f}<br>{:f}<TD>{:f}<TD><A HREF={:s}><IMG SRC={:s} WIDTH=200></A>\n'.
+                format(star['fiber'][0],star['target_ra'][0],star['target_dec'][0],star['hmag'][0],
+                       os.path.basename(f),os.path.basename(f)))
+   
+    fp.write('</TABLE></BODY></HTML>\n')
+    fp.close()
+
+    return out

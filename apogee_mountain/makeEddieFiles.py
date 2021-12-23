@@ -147,20 +147,20 @@ def makeEddieFiles(expid=None, overwrite=False):
 
     return out
 
-def bundle(mjd,field,inst='APOGEE',files=None,suffix='') :
+def bundle(mjd,field,cam='APOGEE',files=None,suffix='') :
     """ Routine to bundle up the dither files for an individual field,
           including making some plots and an HTML summary
     """
-    if inst == 'APOGEE' : 
+    if cam == 'APOGEE' : 
         apqDir = apqBase + str(mjd) + '/' 
         files = glob.glob(apqDir+'/dither/ditherAPOGEE-*-*'+str(field)+'*.fits')
         outfile=apqDir+'/dither/ditherAPOGEE{:05d}-{:d}.fits'.format(mjd,field)
         fp=open(apqDir+'/dither/ditherAPOGEE{:05d}-{:d}.html'.format(mjd,field),'w')
     else :
         apqDir = '/data/boss/sos/' + str(mjd) + '/' 
-        if files is None : files = glob.glob(apqDir+'/dither-*-*'+'{:07d}'.format(field)+'*.fits')
-        outfile=apqDir+'/dither/ditherBOSS{:05d}-{:d}{:s}.fits'.format(mjd,field,suffix)
-        fp=open(apqDir+'/dither/ditherBOSS{:05d}-{:d}{:s}.html'.format(mjd,field,suffix),'w')
+        if files is None : files = glob.glob(apqDir+'/dither/ditherBOSS-*-{:s}-{:d}.fits'.format(cam,field))
+        outfile=apqDir+'/dither/ditherBOSS{:05d}-{:d}-{:s}{:s}.fits'.format(mjd,field,cam,suffix)
+        fp=open(apqDir+'/dither/ditherBOSS{:05d}-{:d}-{:s}{:s}.html'.format(mjd,field,cam,suffix),'w')
 
     # output HTML file
     fp.write('<HTML><BODY>\n')

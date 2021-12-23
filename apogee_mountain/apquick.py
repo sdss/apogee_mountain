@@ -600,7 +600,6 @@ def snrcat(spec,plugmap):
         cat['dec'][fiberindex] = fibermap[fibs]['dec']
         cat['fiberid'][fiberindex] = fibermap[fibs]['fiberId']
     cat = Table(cat)
-
     return cat
 
 
@@ -772,6 +771,7 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=11.0,plugfile=None,nc
     head = eframes[-1].head.copy()   # header of last read
     nframes = np.int(head['NFRAMES'])
     exptype = head.get('EXPTYPE')
+    if exptype is None: exptype=''
     # Do Fowler/CDS collapse
     im = fowler(bframes,eframes)
     # Get rdnoise/gain from apDetector file
@@ -813,11 +813,21 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=11.0,plugfile=None,nc
     spec = boxextract(frame,tracestr,xlo=xlo,xhi=xhi)
     # Load the plugmap file
     plugmap = None
+    # Try to get fibermap filename
+    if plugfile is None:
+        configid = head.get('configid')
+        if configid is not None:
+            configgrp = '{:0>4d}XX'.format(int(configid) // 100)
+            plugfile = plugdir+'/'+configgrp+'/confSummary-'+str(configid)+'.par'
+        else:
+            print('No configID in header')
+    # Load plugmap/fibermap file
     if plugfile is not None:
         if os.path.exists(plugfile) is False:
             print(plugfile+' NOT FOUND')
             plugmap = None
         else:
+            print('Loading '+plugfile)
             plugmap = yanny.yanny(plugfile) #,np=True)
     # Add some important configuration values to the header
     if plugmap is not None:
@@ -848,7 +858,7 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=11.0,plugfile=None,nc
     # add some relevant columns
     coefstr['framenum'] = framenum
     coefstr['read'] = nreads
-    coefstr['exptype'] = head.get('EXPTYPE')
+    coefstr['exptype'] = exptype
     coefstr['ditherpos'] = head.get('DITHPIX')
     if exptype=='OBJECT':
         # Print out the S/N values

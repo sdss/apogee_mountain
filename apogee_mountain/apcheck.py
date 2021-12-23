@@ -19,8 +19,7 @@ import subprocess
 import traceback
 import tempfile
 import shutil
-from . import apqbundle
-from . import apzip
+from . import apqbundle, apzip, apquick
 
 
 # Size, number of elements
@@ -345,11 +344,17 @@ def apcheck(mjd=None,today=False,clobber=False,nomd5=False,doall=False,copyplug=
                     cubefiles = apqbundle.bundle(filenumber,indir=rawdir,outdir=outdir,compress=True,clobber=True)
                 else:
                     print(' done ',outfiles)
+                # Run apquick if necessary
+                quickfile = '/data/apogee/quickred/'+str(mjd)+'/apq-%8d.fits' % int(filenumber)
+                if os.path.exists(quickfile) is False:
+                    frame, spec, cat, coefstr = apquick.runquick(filenumber,ncol=2048)                    
+                    apquick.writeresults(quickfile, frame, spec, cat, coefstr)
+
 
         # Get header for PLATE id of this file
         if os.path.exists(outfiles[2]):
             head = fits.getheader(outfiles[2],1)
-            platenames[i] = head['NAME']
+            platenames[i] = head.get('NAME')
             #platenames[i]=sxpar(head,'NAME')
         fmiss1.close()
         fmiss2.close()

@@ -52,4 +52,5 @@ if __name__ == "__main__":
             outfile = ('apq-%8d_%03d.fits' % (int(args.framenum),int(args.lastread)))
     else:
         outfile = args.outfile
+
     apquick.writeresults(outfile, frame, spec, cat, coefstr)

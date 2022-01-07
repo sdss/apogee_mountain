@@ -816,7 +816,7 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=11.0,plugfile=None,nc
     # Try to get fibermap filename
     if plugfile is None:
         configid = head.get('configid')
-        if configid is not None:
+        if configid is not None and str(configid) != '':
             configgrp = '{:0>4d}XX'.format(int(configid) // 100)
             plugfile = plugdir+'/'+configgrp+'/confSummary-'+str(configid)+'.par'
         else:

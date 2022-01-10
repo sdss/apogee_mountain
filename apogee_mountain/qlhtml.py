@@ -65,42 +65,42 @@ def flux(im,inst='APOGEE',thresh=100,cid=None,hard=False) :
             # use APOGEE quickred apq files
             fil = str(im)
             mjd5 = im//10000+55562
-            apq=fits.open('/data/apogee/quickred/{:d}/apq-{:08d}.fits'.format(mjd5,im)) 
-            des=int(apq[0].header['DESIGNID'])
-            if cid is None : cid=int(apq[0].header['CONFIGID'])
-            fiberid=apq[2].data['fiberid']
+            apq = fits.open('/data/apogee/quickred/{:d}/apq-{:08d}.fits'.format(mjd5,im)) 
+            des = apq[0].header.get('DESIGNID')
+            if cid is None : cid=apq[0].header.get('CONFIGID')
+            fiberid = apq[2].data['fiberid']
             flux = apq[2].data['flux']
             nframes = apq[0].header['NFRAMES']
         else :
-            fil=os.path.basename(im.header['FILENAME'])
-            des=im.header['DESIGNID']
+            fil = os.path.basename(im.header['FILENAME'])
+            des = im.header.get('DESIGNID')
             nframes = im.header['NFRAMES']
-            if cid is None : cid=im.header['CONFIGID']
-            fiberid=300-np.arange(300)
+            if cid is None : cid=im.header.get('CONFIGID')
+            fiberid = 300-np.arange(300)
             flux = np.median(im.data,axis=1)
         # get the configuration, allowing for a parent configuration
         c = config(cid,specid=2)
         # match the fiberids
         i1, i2 = match.match(fiberid,c['fiberId'])
-        mag=c['h_mag']
-        zr=[12,20]
+        mag = c['h_mag']
+        zr = [12,20]
     else :
-        fil=im.header['FILENAME']
-        print(im.header['CONFID'])
-        cid=im.header['CONFID']
-        des=im.header['DESIGNID']
+        fil = im.header['FILENAME']
+        print(im.header.get('CONFID'))
+        cid = im.header.get('CONFID')
+        des = im.header.get('DESIGNID')
         c = config(cid,specid=1)
         i1, i2 = match.match(1+np.arange(500),c['fiberId'])
-        mag=c['mag'][:,1]
+        mag = c['mag'][:,1]
         flux = np.median(im.data,axis=1)
-        zr=[15,25]
+        zr = [15,25]
 
     print('found match for {:d} fibers'.format(len(i1)))
     # get assigned, sky, and science indices
-    assigned=np.where(c['assigned'][i2] == 1)[0]
-    sky=np.where(np.char.find(c['category'][i2],b'sky') >=0)[0]
-    sci=np.where(np.char.find(c['category'][i2[assigned]],b'sky') <0)[0]
-    sci=assigned[sci]
+    assigned = np.where(c['assigned'][i2] == 1)[0]
+    sky = np.where(np.char.find(c['category'][i2],b'sky') >=0)[0]
+    sci = np.where(np.char.find(c['category'][i2[assigned]],b'sky') <0)[0]
+    sci = assigned[sci]
 
     # rough sky subtraction
     if len(sky) > 0 : skyval=np.median(flux[i1[sky]])
@@ -109,7 +109,7 @@ def flux(im,inst='APOGEE',thresh=100,cid=None,hard=False) :
 
     # setup plots
     fig,ax=plots.multi(4,1,figsize=(15,3))
-    fig.suptitle('File: {:s}  Design: {:d}   Config: {:d}'.format(fil,des,cid))
+    fig.suptitle('File: {:s}  Design: {:s}   Config: {:s}'.format(fil,des,cid))
     # flux vs fiber
     plots.plotp(ax[0],c['fiberId'][i2],flux[i1],xt='fiberId',yt='flux',color='r')
     plots.plotp(ax[0],c['fiberId'][i2[sci]],flux[i1[sci]],color='g',size=20,label='science')
@@ -153,7 +153,7 @@ def flux(im,inst='APOGEE',thresh=100,cid=None,hard=False) :
 def map(ims,keys,cid=None,thresh=100) :
     """ Plots for multiple input images
     """
-    if cid is None : cid=ims[keys[0]].header['CONFIGID']
+    if cid is None : cid=ims[keys[0]].header.get('CONFIGID')
     print(cid)
     c = config(cid,specid=2)
     i1, i2 = match.match(300-np.arange(300),c['fiberId'])

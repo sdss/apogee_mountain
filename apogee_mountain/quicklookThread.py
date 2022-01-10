@@ -60,6 +60,20 @@ class Quickred(Model):
         schema = 'opsdb'
         table_name = 'quickred'
 
+class CameraFrame(Model):
+
+    pk = AutoField()
+    exposure_pk = IntegerField()
+    camera_pk = IntegerField()
+    ql_sn2 = FloatField()
+    sn2 = FloatField()
+    comment = TextField()
+    
+    class Meta:
+        database = database
+        schema = 'opsdb'
+        table_name = 'camera_frame'
+
 
 def getmjd(frame):
     """ Get chracter MJD from frame number """
@@ -102,6 +116,17 @@ def writedb(cat,coefstr,exposure_pk,tablename,dither_named='?'):
                             snr_standard_scale=coefstr['snr_fid_scale'][0],
                             logsnr_hmag_coef_all=coefstr['logsnr_hmag_coef_all'][0],
                             zeropt=coefstr['zeronorm'][0])
+
+            # Write S/N to camera_frame as well
+            # pk | exposure_pk | camera_pk | ql_sn2 | sn2 | comment
+            # camera_pk=3 is for APOGEE
+            # sn2 is (S/N)**2
+            CameraFrame.create(exposure_pk=exposure_pk,
+                               camera_pk=3,
+                               ql_sn2=coefstr['snr_fid_scale'][0]**2,
+                               sn2=coefstr['snr_fid_scale'][0]**2,
+                               comment='apquick')
+
         except:
             print('write quickred exception')
             traceback.print_exc()

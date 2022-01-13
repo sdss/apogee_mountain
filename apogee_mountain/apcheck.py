@@ -347,9 +347,12 @@ def apcheck(mjd=None,today=False,clobber=False,nomd5=False,doall=False,copyplug=
                 # Run apquick if necessary
                 quickfile = '/data/apogee/quickred/'+str(mjd)+'/apq-%8d.fits' % int(filenumber)
                 if os.path.exists(quickfile) is False:
-                    frame, spec, cat, coefstr = apquick.runquick(filenumber,ncol=2048)                    
-                    apquick.writeresults(quickfile, frame, spec, cat, coefstr)
-
+                    try:
+                        frame, spec, cat, coefstr = apquick.runquick(filenumber,ncol=2048)                    
+                        apquick.writeresults(quickfile, frame, spec, cat, coefstr)
+                    except:
+                        print('Problem in apquick')
+                        traceback.print_exc()
 
         # Get header for PLATE id of this file
         if os.path.exists(outfiles[2]):

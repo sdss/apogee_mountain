@@ -257,9 +257,6 @@ def do_quickred(args,plugfile,rawdir,dither_named):
             # Make thumbnail
             thumbnail.thumbnail(framenum,ext='png')
 
-            # Make quickred plots/html page
-            qlhtml.qlhtml(mjd)
-
             # Send SNR back to STUI
                 
             # form the string to return to the actor
@@ -298,6 +295,13 @@ def do_quickred(args,plugfile,rawdir,dither_named):
 
             # Run script to make "Eddie" files
             makeEddieFiles.makeEddieFiles(expid=framenum,overwrite=True)
+
+            # Make quickred plots/html page
+            try:
+                qlhtml.qlhtml(mjd)
+            except:
+                print('qlhtml exception')
+                traceback.print_exc()
 
             return coefstr
         else:

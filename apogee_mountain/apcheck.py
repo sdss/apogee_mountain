@@ -465,6 +465,9 @@ def apglist(inp=None,fields=['DATE-OBS','NREAD','FILENAME','COMMENT'],
             fhtml.write('</body></html>\n')
             fhtml.close()
         return
+    
+    # Sort the files
+    files = list(np.sort(files))
 
     # Where are we writing
     if outname is not None:

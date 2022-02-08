@@ -209,6 +209,12 @@ def loadframes(rawdir,framenum,nfowler=2,chip=2,lastread=None):
         readnum = readnum[gdf]
         nfiles = ngdf
     # What nfowler are we using
+    # Use nfowler=1 for DOMEFLAT
+    head1 = fits.getheader(files[0],0)
+    exptype = head1.get('exptype')
+    if exptype=='DOMEFLAT':
+        print('Using nfowler=1 for DOMEFLAT')
+        nfowler = 1
     nfowler_use = nfowler
     # Raise an error if we don't have enough reads for nfowler
     if nfiles<3:
@@ -764,7 +770,8 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=11.0,plugfile=None,nc
         plugdir = os.environ['SDSSCORE_DIR']+'apo/summary_files/'
         #plugdir = '/data/apogee/plugmaps/'
     # Load the reads
-    bframes,eframes,nreads = loadframes(rawdir,framenum,2,lastread=lastread)
+    nfowler = 2
+    bframes,eframes,nreads = loadframes(rawdir,framenum,nfowler=nfowler,lastread=lastread)
     if bframes is None:
         print('Cannot run quicklook')
         return None,None,None,None

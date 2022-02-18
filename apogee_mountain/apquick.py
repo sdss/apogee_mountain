@@ -668,9 +668,12 @@ def snrhmag(cat,nreads,nframes,hfid=11.0):
     # This is the full pipeline exposure-level S/N (altsn)
     #   copied from apogeereduce/qa/plotmag.pro
     #   alternative S/N as computed from median of all stars with H<12.2, scaled
-    snstars, = np.where(cat['hmag'] < hfid)
-    scale = np.sqrt(10**(0.4*(cat['hmag'][snstars]-hfid)))
-    snr_fid_scale = np.median(cat['snr'][snstars]*scale)
+    snstars, = np.where( (cat['objtype'] != 'SKY') & (cat['hmag'] > 4) & (cat['hmag'] < hfid) & (cat['snr'] > 0))
+    if len(snstars)>0:
+        scale = np.sqrt(10**(0.4*(cat['hmag'][snstars]-hfid)))
+        snr_fid_scale = np.median(cat['snr'][snstars]*scale)
+    else:
+        snr_fid_scale = 0.0
 
     # Predicted S/N at end of exposure
     #  (S/N)^2 should scale with time

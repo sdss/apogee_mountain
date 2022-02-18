@@ -36,8 +36,8 @@ if __name__ == "__main__":
     parser.add_argument('lastread', nargs='?', default=None, help='OPTIONAL. Final read to use')
     parser.add_argument('--plugfile', type=str, default=None, help='Plugmap/config filename')
     parser.add_argument('--outfile', type=str, default=None, help='Output filename')
-    parser.add_argument('--hfid', type=int, default=12.2, help='Fiducial H-magnitude')
-    parser.add_argument('--ncol', type=int, default=51, help='Number of columns to extract')
+    parser.add_argument('--hfid', type=int, default=11.0, help='Fiducial H-magnitude')
+    parser.add_argument('--ncol', type=int, default=2048, help='Number of columns to extract')
     args = parser.parse_args()
 
     # Run everything

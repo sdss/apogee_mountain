@@ -328,6 +328,7 @@ def apcheck(mjd=None,today=False,clobber=False,nomd5=False,doall=False,copyplug=
         fmiss1 = open(rawdir+'missingbundled','w')
         fmiss2 = open(outdir+str(mjd)+'.missingbundled','w')
         chips = ['a','b','c']
+        outfiles = []
         for i in range(nfiles):
             if files[i]!='':
                 # parse out filenumber
@@ -354,11 +355,12 @@ def apcheck(mjd=None,today=False,clobber=False,nomd5=False,doall=False,copyplug=
                         print('Problem in apquick')
                         traceback.print_exc()
 
-        # Get header for PLATE id of this file
-        if os.path.exists(outfiles[2]):
-            head = fits.getheader(outfiles[2],1)
-            platenames[i] = head.get('NAME')
-            #platenames[i]=sxpar(head,'NAME')
+            # Get header for PLATE id of this file
+            if len(outfiles)==3:
+                if os.path.exists(outfiles[2]):
+                    head = fits.getheader(outfiles[2],1)
+                    platenames[i] = head.get('NAME')
+                    #platenames[i]=sxpar(head,'NAME')
         fmiss1.close()
         fmiss2.close()
 

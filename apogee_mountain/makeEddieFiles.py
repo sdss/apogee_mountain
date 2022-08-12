@@ -18,7 +18,7 @@ gain = 1.9
 
 
 """ Routine for making files needed by Eddie Schlafly for SDSS-V commissioning """
-def makeEddieFiles(expid=None, overwrite=False):
+def makeEddieFiles(expid=None, overwrite=False, dobundle=False):
 
     # Make sure exposure ID is an integer
     if type(expid) != int:
@@ -113,7 +113,7 @@ def makeEddieFiles(expid=None, overwrite=False):
         if len(apogee) < 1:
             print('Problem: no APOGEE fibers in ' + configPath)
             return
-            
+           
         fiberid = np.array(fibermap['fiberId'])[apogee]
         xfocal = np.array(fibermap['xFocal'])[apogee]
         yfocal = np.array(fibermap['yFocal'])[apogee]
@@ -140,10 +140,20 @@ def makeEddieFiles(expid=None, overwrite=False):
         out['target_dec'][ind1] =        np.array(fibermap['deccat'])[apogee]
 
     # Write the fits file to disk
-    Table(out).write(outfile, overwrite=True)
+    hdulist=fits.HDUList()
+    h=fits.PrimaryHDU()
+    apq = fits.open(apqPath)[0].header
+    for card in ['RA','DEC','ROTPOS','AZ','ALT','IPA'] :
+        h.header[card] = apq[card]
+    h.header['CONFIGID'] = int(configid)
+    hdulist.append(h)
+    hdulist.append(fits.BinTableHDU(out))
+    hdulist.writeto(outfile,overwrite=True)
+  
+    #Table(out).write(outfile, overwrite=True)
     print('Made ' + outfile)
 
-    bundle(int(mjd),int(fieldid))
+    if dobundle : bundle(int(mjd),int(fieldid))
 
     return out
 
@@ -153,14 +163,16 @@ def bundle(mjd,field,cam='APOGEE',files=None,suffix='') :
     """
     if cam == 'APOGEE' : 
         apqDir = apqBase + str(mjd) + '/' 
-        files = glob.glob(apqDir+'/dither/ditherAPOGEE-*-*'+str(field)+'*.fits')
+        if files is None : files = glob.glob(apqDir+'/dither/ditherAPOGEE-*-*'+str(field)+'*.fits')
         outfile=apqDir+'/dither/ditherAPOGEE{:05d}-{:d}.fits'.format(mjd,field)
         fp=open(apqDir+'/dither/ditherAPOGEE{:05d}-{:d}.html'.format(mjd,field),'w')
+        specid=2
     else :
         apqDir = '/data/boss/sos/' + str(mjd) + '/' 
         if files is None : files = glob.glob(apqDir+'/dither/ditherBOSS-*-{:s}-{:d}.fits'.format(cam,field))
         outfile=apqDir+'/dither/ditherBOSS{:05d}-{:d}-{:s}{:s}.fits'.format(mjd,field,cam,suffix)
         fp=open(apqDir+'/dither/ditherBOSS{:05d}-{:d}-{:s}{:s}.html'.format(mjd,field,cam,suffix),'w')
+        specid=1
 
     # output HTML file
     fp.write('<HTML><BODY>\n')
@@ -168,17 +180,26 @@ def bundle(mjd,field,cam='APOGEE',files=None,suffix='') :
 
     # get all of the files for this field
     all=[]
-    for f in np.sort(files) :
-        data=fits.open(f)[1].data
+    for i,f in enumerate(np.sort(files)) :
+        a=fits.open(f) #[1].data
+        data=a[1].data
+
+        if i==0 :
+            fiber0,ra0,dec0,decCen=config(a[0].header['CONFIGID'],specid=specid,useparent=False,useconfF=True)
+        fiber,ra,dec,decCen=config(a[0].header['CONFIGID'],specid=specid,useparent=False,useconfF=False)
+
+        vals, ind1, ind2 = np.intersect1d(data['fiber'],fiber,return_indices=True)
+        data['delta_x_arcsec'][ind1] = (ra[ind2]-ra0[ind2])*np.cos(float(decCen)*np.pi/180.)*3600.
+        data['delta_y_arcsec'][ind1] = (dec[ind2]-dec0[ind2])*3600.
   
         #plots for this exposure
         fig,ax=plots.multi(3,1,figsize=(12,3))
         gd=np.where(data['hmag']>0)[0]
         rad= np.sqrt(data['xfocal']**2+data['yfocal']**2)
         plots.plotc(ax[0],data['delta_x_arcsec'][gd],data['delta_y_arcsec'][gd],rad[gd],size=10,
-                    xr=[-10,10],yr=[-10,10],xt='delta_x',yt='delta_y',colorbar=True,zt='radius')
+                    xr=[-10,10],yr=[-10,10],xt='delta_x',yt='delta_y',colorbar=True,zt='radius',zr=[0,300])
         plots.plotc(ax[1],data['hmag'][gd],2.5*np.log10(data['spectroflux'][gd]),rad[gd],size=10,colorbar=True,
-                    xt='mag',yt='2.5log(flux)',zt='radius')
+                    xt='mag',yt='2.5log(flux)',zt='radius',zr=[0,300])
         plots.plotc(ax[2],data['xfocal'][gd],data['yfocal'][gd],data['hmag'][gd]+2.5*np.log10(data['spectroflux'][gd]),size=10,
                     colorbar=True,xt='xfocal',yt='yfocal',zt='zeropoint')
         fig.tight_layout()
@@ -195,6 +216,10 @@ def bundle(mjd,field,cam='APOGEE',files=None,suffix='') :
 
     fp.write('</TABLE>\n')
 
+    fp.write('<A HREF={:s}><IMG SRC={:s} WIDTH=800></A>\n'.format(
+             os.path.basename(outfile.replace('.fits','_mean.png')),
+             os.path.basename(outfile.replace('.fits','_mean.png'))))
+
     fp.write('<TABLE BORDER=2>\n')
 
     # bundle all of the exposure into a summary file and output
@@ -206,9 +231,12 @@ def bundle(mjd,field,cam='APOGEE',files=None,suffix='') :
         out[col.name] = np.vstack(c).T
     out.write(outfile,overwrite=True)
 
+    xmean=[]
+    ymean=[]
     for star in out :
-        fig,ax=plots.multi(1,1,figsize=(4,4))
-        plots.plotp(ax,star['delta_x_arcsec'],star['delta_y_arcsec'],size=20,xr=[-5,5],yr=[-5,5])
+        fig,ax=plots.multi(1,1,figsize=(5,4))
+        rad= np.sqrt(star['xfocal']**2+star['yfocal']**2)
+        plots.plotc(ax,star['delta_x_arcsec'],star['delta_y_arcsec'],rad,zr=[0,300],size=30,xr=[-5,5],yr=[-5,5],colorbar=True,zt='Radius')
         ax.plot([0,0],[-5,5])
         ax.plot([-5,5],[0,0])
         f=outfile.replace('.fits','-{:d}.png'.format(star['fiber'][0]))
@@ -218,8 +246,37 @@ def bundle(mjd,field,cam='APOGEE',files=None,suffix='') :
         fp.write('<TR><TD>{:d}<TD>{:f}<br>{:f}<TD>{:f}<TD><A HREF={:s}><IMG SRC={:s} WIDTH=200></A>\n'.
                 format(star['fiber'][0],star['target_ra'][0],star['target_dec'][0],star['hmag'][0],
                        os.path.basename(f),os.path.basename(f)))
+        gd=np.where((np.abs(star['delta_x_arcsec'])<5)&(np.abs(star['delta_y_arcsec'])<5))[0]
+        xmean.append(star['delta_x_arcsec'][gd].mean())
+        ymean.append(star['delta_y_arcsec'][gd].mean())
+    fig,ax=plots.multi(2,1,figsize=(10,4))
+    plots.plotc(ax[0],out['xfocal'][:,0],out['yfocal'][:,0],np.array(xmean),xr=[-400,400],yr=[-400,400],size=20,colorbar=True,zt='xmean',zr=[-4,4])
+    plots.plotc(ax[1],out['xfocal'][:,0],out['yfocal'][:,0],np.array(ymean),xr=[-400,400],yr=[-400,400],size=20,colorbar=True,zt='ymean',zr=[-4,4])
+    fig.tight_layout()
+    fig.savefig(outfile.replace('.fits','_mean.png'))
    
     fp.write('</TABLE></BODY></HTML>\n')
     fp.close()
 
     return out
+
+def config(cid,specid=2,struct='FIBERMAP',useparent=True,useconfF=False) :
+    """ Get FIBERMAP structure from configuration file for specified instrument
+           including getting parent_configuration if needed (for scrambled configurations)
+    """
+    if useconfF : confname='confSummaryF'
+    else :confname='confSummary'
+    if isinstance(cid,str):
+        conf = yanny.yanny(cid)
+    else :
+        conf = yanny.yanny(os.environ['SDSSCORE_DIR']+'/apo/summary_files/{:04d}XX/{:s}-{:d}.par'.format(cid//100,confname,cid))
+        if useparent :
+            try :
+                parent = int(conf['parent_configuration'])
+                if parent > 0 :
+                    conf = yanny.yanny(os.environ['SDSSCORE_DIR']+'/apo/summary_files/{:04d}XX/{:s}-{:d}.par'.format(parent//100,confname,parent))
+            except :  pass
+
+    gd =np.where((np.array(conf[struct]['spectrographId']) == specid) & (np.array(conf[struct]['fiberId']) > 0) )[0]
+    return np.array(conf[struct]['fiberId'])[gd],np.array(conf[struct]['ra'])[gd],np.array(conf[struct]['dec'])[gd],conf['decCen']
+

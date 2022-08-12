@@ -25,6 +25,7 @@ def qlhtml(mjd5,clobber=False) :
         print(im)
         q=fits.open('/data/apogee/quickred/{:d}/apq-{:d}.fits'.format(mjd5,im))
         if q[0].header['EXPTYPE'] == 'OBJECT' :
+          try:
             if clobber or not os.path.exists('/data/apogee/quickred/{:d}/apq-{:d}_flux.png'.format(mjd5,im)) :
                 flux(im,hard=True)
             ra=q[0].header['BOREOFFX']
@@ -33,6 +34,7 @@ def qlhtml(mjd5,clobber=False) :
             fp.write('<TR><TD>{:d}<TD>{:f}<br>{:f}<br>{:f}<TD><A HREF=apq-{:d}_flux.png> <IMG SRC=apq-{:d}_flux.png WIDTH=800></A></TD>\n'.format(
                                   im,ra,dec,rot,im,im))
             fp.write('<TD><A HREF=apRaw-{:d}_thumb.png> <IMG SRC=apRaw-{:d}_thumb.png WIDTH=500></A></TD>\n'.format(im,im))
+          except: print('error',file)
 
     fp.write('</TABLE></BODY></HTML>\n')
     fp.close()
@@ -41,6 +43,7 @@ def config(cid,specid=2,parent=True) :
     """ Get FIBERMAP structure from configuration file for specified instrument
            including getting parent_configuration if needed (for scrambled configurations)
     """
+
     if isinstance(cid,str):
         conf = yanny(cid)
     else :
@@ -50,7 +53,6 @@ def config(cid,specid=2,parent=True) :
             if parent > 0 :
                 conf = yanny('/home/sdss5/software/sdsscore/main/apo/summary_files/{:04d}XX/confSummary-{:d}.par'.format(parent//100,parent))
         except :  pass
-
     gd =np.where((conf['FIBERMAP']['spectrographId'] == specid) & (conf['FIBERMAP']['fiberId'] > 0) )[0]
     return conf['FIBERMAP'][gd]
 
@@ -79,7 +81,7 @@ def flux(im,inst='APOGEE',thresh=100,cid=None,hard=False) :
             fiberid = 300-np.arange(300)
             flux = np.median(im.data,axis=1)
         # get the configuration, allowing for a parent configuration
-        c = config(cid,specid=2)
+        c = config(int(cid),specid=2)
         # match the fiberids
         i1, i2 = match.match(fiberid,c['fiberId'])
         mag = c['h_mag']

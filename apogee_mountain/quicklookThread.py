@@ -36,7 +36,12 @@ class Quicklook(Model):
 
     class Meta:
         database = database
-        schema = 'opsdb'
+        # schema = 'opsdb'
+        observatory = os.getenv("OBSERVATORY")
+        if observatory == "APO":
+            schema = 'opsdb_apo'
+        else:
+            schema = 'opsdb_lco'
         table_name = 'quicklook'
 
 
@@ -57,7 +62,12 @@ class Quickred(Model):
     
     class Meta:
         database = database
-        schema = 'opsdb'
+        # schema = 'opsdb'
+        observatory = os.getenv("OBSERVATORY")
+        if observatory == "APO":
+            schema = 'opsdb_apo'
+        else:
+            schema = 'opsdb_lco'
         table_name = 'quickred'
 
 class CameraFrame(Model):
@@ -71,7 +81,12 @@ class CameraFrame(Model):
     
     class Meta:
         database = database
-        schema = 'opsdb'
+        # schema = 'opsdb'
+        observatory = os.getenv("OBSERVATORY")
+        if observatory == "APO":
+            schema = 'opsdb_apo'
+        else:
+            schema = 'opsdb_lco'
         table_name = 'camera_frame'
 
 

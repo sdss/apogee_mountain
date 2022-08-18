@@ -9,6 +9,12 @@ from holtztools import plots, match
 import matplotlib
 import matplotlib.pyplot as plt
 
+observatory = os.getenv('OBSERVATORY')
+if observatory == 'APO':
+    prefix = 'ap'
+else:
+    prefix = 'as'
+
 def qlhtml(mjd5,clobber=False) :
     """ Make HTML file for a night. Constructs individual exposure plots only as needed,
           so can be run as each exposure comes in
@@ -33,7 +39,7 @@ def qlhtml(mjd5,clobber=False) :
             rot=q[0].header['ROTPOS']
             fp.write('<TR><TD>{:d}<TD>{:f}<br>{:f}<br>{:f}<TD><A HREF=apq-{:d}_flux.png> <IMG SRC=apq-{:d}_flux.png WIDTH=800></A></TD>\n'.format(
                                   im,ra,dec,rot,im,im))
-            fp.write('<TD><A HREF=apRaw-{:d}_thumb.png> <IMG SRC=apRaw-{:d}_thumb.png WIDTH=500></A></TD>\n'.format(im,im))
+            fp.write('<TD><A HREF='+prefix+'Raw-{:d}_thumb.png> <IMG SRC='+prefix+'Raw-{:d}_thumb.png WIDTH=500></A></TD>\n'.format(im,im))
           except: print('error',file)
 
     fp.write('</TABLE></BODY></HTML>\n')

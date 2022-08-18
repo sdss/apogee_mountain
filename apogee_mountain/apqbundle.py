@@ -33,6 +33,12 @@ from . import apzip
 warnings.filterwarnings("ignore", message="numpy.dtype size changed")
 warnings.filterwarnings("ignore", message="numpy.ufunc size changed")
 
+observatory = os.getenv('OBSERVATORY')
+if observatory=='APO':
+    prefix = 'ap'
+else:
+    prefix = 'as'
+
 def getmjd(frame) :
     """ Get chracter MJD from frame number """
     num = (int(frame) - int(frame)%10000 ) / 10000
@@ -111,7 +117,6 @@ def bundle(framenum,indir=None,outdir=None,compress=False,clobber=True):
     if outdir is None: outdir = archive_dir
     
     # Find the files
-    prefix = 'ap'
     files = np.sort(glob(rawdir+'/'+prefix+'Raw-'+frameid+'-???.fits'))
     nfiles = len(files)
     if nfiles==0:

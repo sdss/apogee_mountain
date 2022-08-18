@@ -49,6 +49,11 @@ from pydl.pydlutils import yanny
 warnings.filterwarnings("ignore", message="numpy.dtype size changed")
 warnings.filterwarnings("ignore", message="numpy.ufunc size changed")
 
+observatory = os.getenv("OBSERVATORY")
+if observatory == "APO":
+    prefix = 'ap'
+else:
+    prefix = 'as'
 
 def getmjd(frame) :
     """ Get chracter MJD from frame number """
@@ -185,7 +190,7 @@ def loadframes(rawdir,framenum,nfowler=2,chip=2,lastread=None):
     """
 
     # Get the file list
-    files = glob(rawdir+"/apRaw-"+str(framenum)+"-???.fits")
+    files = glob(rawdir+"/"+prefix+"Raw-"+str(framenum)+"-???.fits")
     nfiles = len(files)
     if nfiles==0:
         print("No files for "+str(framenum))
@@ -511,13 +516,15 @@ def skysub(spec,plugmap):
     # Find the object and sky fibers
     if 'PLUGMAPOBJ' in plugmap.keys():
         fibermap = plugmap['PLUGMAPOBJ']
+        objtype = np.char.array(fibermap['objType'].astype(str)).upper()
         sfibs, = np.where( (fibermap['fiberId']>=0) & (fibermap['holeType'].astype(str)=='OBJECT') & 
-                           (fibermap['spectrographId']==2) & (fibermap['objType'].astype(str)=='SKY') )        
+                           (fibermap['spectrographId']==2) & (fibermap['objType']=='SKY'))
     else:
         fibermap = plugmap['FIBERMAP']
         # get objtype from the targeting information in sdssv_apogee_target0
+        category = np.char.array(fibermap['category'].astype(str)).upper()
         sfibs, = np.where( (fibermap['fiberId']>=0) & (fibermap['spectrographId']==2) &
-                           (fibermap['category']=='SKY'))
+                           ((category=='SKY') | (category=='SKY_APOGEE') | (category=='SKY_BOSS')))
 
     # We have sky fibers
     if len(sfibs)>0:
@@ -594,11 +601,12 @@ def snrcat(spec,plugmap):
             cat['hmag'][fiberindex] = fibermap[fibs]['h_mag']
             cat['catalogid'][fiberindex] = fibermap[fibs]['catalogid']
             cat['objtype'][fiberindex] = 'OBJECT'   # default
-            skyind = fibermap['category'][fibs]=='SKY'
+            category = np.char.array(fibermap['category'].astype(str)).upper()
+            skyind = (category[fibs]=='SKY') | (category[fibs]=='SKY_APOGEE') | (category[fibs]=='SKY_BOSS')
             #skyind = bmask.is_bit_set(fibermap['sdssv_apogee_target0'][fibs],0)==1    # SKY
             if np.sum(skyind)>0:
                 cat['objtype'][fiberindex[skyind]] = 'SKY'
-            tellind = fibermap['category'][fibs]=='HOT_STD'
+            tellind = (category[fibs]=='HOT_STD') | (category[fibs]=='STANDARD_APOGEE') 
             #tellind = bmask.is_bit_set(fibermap['sdssv_apogee_target0'][fibs],1)==1   # HOT_STD/telluric
             if np.sum(tellind)>0:
                 cat['objtype'][fiberindex[tellind]] = 'HOT_STD'
@@ -706,15 +714,13 @@ def snrhmag(cat,nreads,nframes,hfid=11.0):
 
 
 # Run everything
-def runquick(framenum,observatory='apo',lastread=None,hfid=11.0,plugfile=None,ncol=51):
+def runquick(framenum,lastread=None,hfid=11.0,plugfile=None,ncol=51):
     """This runs all of the main steps of the quick reduction.
     
     Parameters
     ----------
     framenum : string
              The APOGEE frame number of the exposure to process.
-    observatory : string
-               The observatory.  Either "apo" or "lco".
     lastread : int or string
              The number for the last read to use.
     hfid : float, optional
@@ -785,7 +791,7 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=11.0,plugfile=None,nc
     # Do Fowler/CDS collapse
     im = fowler(bframes,eframes)
     # Get rdnoise/gain from apDetector file
-    detfiles = glob(detdir+'/apDetector-b-????????.fits')
+    detfiles = glob(detdir+'/'+prefix+'Detector-b-????????.fits')
     detfiles = np.sort(detfiles)
     print('Using '+detfiles[-1])
     rdnoiseim = fits.getdata(detfiles[-1],1)
@@ -799,13 +805,13 @@ def runquick(framenum,observatory='apo',lastread=None,hfid=11.0,plugfile=None,nc
     # Add some important values to the header
     frame.head['FRAMENUM'] = framenum
     # Use bad pixel mask
-    bpmfiles = glob(bpmdir+'/apBPM-b-????????.fits')
+    bpmfiles = glob(bpmdir+'/'+prefix+'BPM-b-????????.fits')
     bpmfiles = list(np.sort(bpmfiles))
     print('Using '+bpmfiles[-1])
     bpm = fits.getdata(bpmfiles[-1],0)
     frame = bpmfix(frame,bpm)
     # Load the trace information
-    psffiles = np.sort(glob(psfdir+'/apPSF-b-*.fits'))
+    psffiles = np.sort(glob(psfdir+'/'+prefix+'PSF-b-*.fits'))
     #psffiles = np.sort(glob(psfdir+'/apPSF-b-????????.fits'))
     print('Using '+psffiles[-1])
     tracestr = Table.read(psffiles[-1],1)

@@ -16,8 +16,16 @@ from peewee import (Model, PostgresqlDatabase, FloatField,
                     IntegerField, TextField, AutoField)
 from playhouse.postgres_ext import ArrayField
 
+observatory = os.getenv('OBSERVATORY')
+if observatory=='APO':
+    #database = PostgresqlDatabase('sdss5db', user='sdss', host='10.25.1.130')
+    prefix = 'ap'
+else:
+    #database = PostgresqlDatabase('sdss5db', user='sdss', host='10.8.68.27')
+    prefix = 'as'
 
-database = PostgresqlDatabase('sdss5db', user='sdss', host='10.25.1.130')
+database = PostgresqlDatabase('sdss5db', user='sdss', host='sdss5-db')
+#database = PostgresqlDatabase('sdss5db', user='sdss', host='10.25.1.130')
 database.connect()
 
 class Quicklook(Model):
@@ -243,7 +251,7 @@ def do_quickred(args,plugfile,rawdir,dither_named):
     hfid = 11.0  # fiducial magnitude
 
     try:
-        firstfile = rawdir+'%d/apRaw-%s-001.fits' % (mjd5,framenum)
+        firstfile = rawdir+'%d/%sRaw-%s-001.fits' % (mjd5,prefix,framenum)
         head = fits.getheader(firstfile)
         exptype = head.get('EXPTYPE')
         # Only run quicklook on these exposure types

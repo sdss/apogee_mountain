@@ -13,6 +13,12 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
+observatory = os.getenv("OBSERVATORY")
+if observatory == "APO":
+    prefix = 'ap'
+else:
+    prefix = 'as'
+
 def num2mjd(expnum):
     """ Convert exposure number to MJD."""
     num = (int(expnum) - int(expnum)%10000 ) / 10000
@@ -26,7 +32,7 @@ def thumbnail(expnum,nbin=4,outdir=None,ext='jpg'):
     quickred_dir = '/data/apogee/quickred/'
 
     mjd = num2mjd(expnum)
-    files = glob(rawdir+str(mjd)+'/apRaw-%8d-???.fits' % (int(expnum)))
+    files = glob(rawdir+str(mjd)+'/'+prefix+'Raw-%8d-???.fits' % (int(expnum)))
     nfiles = len(files)
     if nfiles==0:
         print('No apRaw files for '+str(expnum))
@@ -34,7 +40,7 @@ def thumbnail(expnum,nbin=4,outdir=None,ext='jpg'):
     files = np.sort(files)
 
     # Load 2nd image
-    im1,head1 = fits.getdata(rawdir+str(mjd)+'/apRaw-%8d-002.fits' % (int(expnum)),header=True)
+    im1,head1 = fits.getdata(rawdir+str(mjd)+'/'+prefix+'Raw-%8d-002.fits' % (int(expnum)),header=True)
     im1 = im1.astype(int)
     im1 = im1[:,0:3*2048]  # trim
 
@@ -58,7 +64,7 @@ def thumbnail(expnum,nbin=4,outdir=None,ext='jpg'):
     # Make image
     if outdir is None:
         outdir = quickred_dir+str(mjd)
-    figfile = outdir+'/apRaw-'+str(expnum)+'_thumb.'+ext
+    figfile = outdir+'/'+prefix+'Raw-'+str(expnum)+'_thumb.'+ext
     if os.path.exists(quickred_dir+str(mjd)) is False:
         os.mkdir(quickred_dir+str(mjd))
     figsize = 8  #10

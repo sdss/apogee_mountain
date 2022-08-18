@@ -21,6 +21,11 @@ import tempfile
 import shutil
 from . import apqbundle, apzip, apquick
 
+observatory = os.getenv("OBSERVATORY")
+if observatory == "APO":
+    prefix = 'ap'
+else:
+    prefix = 'as'
 
 # Size, number of elements
 def size(a=None):
@@ -337,7 +342,7 @@ def apcheck(mjd=None,today=False,clobber=False,nomd5=False,doall=False,copyplug=
                 filenumber = words[1]
                 # if .apz file exists, assume all is already done OK (unless /clobber specified)
                 # otherwise, run quickred
-                outfiles = [outdir+'apR-'+c+'-'+filenumber+'.apz' for c in chips]
+                outfiles = [outdir+prefix+'R-'+c+'-'+filenumber+'.apz' for c in chips]
                 ex = [os.path.exists(o) for o in outfiles]
                 if np.sum(ex) != 3 or clobber:
                     fmiss1.write(os.path.basename(files[i]))
@@ -445,7 +450,7 @@ def apglist(inp=None,fields=['DATE-OBS','NREAD','FILENAME','COMMENT'],
 
     # Default parameters
     if inp is None:
-        inp = 'apR-a-*.fits'
+        inp = prefix+'R-a-*.fits'
 
     # Load the files
     files = loadinput(inp,exist=True)

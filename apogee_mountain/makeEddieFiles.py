@@ -27,7 +27,10 @@ def makeEddieFiles(expid=None, overwrite=False, dobundle=False):
         except:
             raise ValueError('The expid should be an integer. Try again.')
 
-    configBase = os.environ['SDSSCORE_DIR']+'/apo/summary_files/'
+    
+    observatory = os.getenv('OBSERVATORY')
+
+    configBase = os.environ['SDSSCORE_DIR']+'/'+observatory.lower()+'/summary_files/'
 
     # Construct MJD from exposure ID
     mjd = '{:05d}'.format(int((expid - expid % 10000 ) / 10000) + 55562)
@@ -144,7 +147,8 @@ def makeEddieFiles(expid=None, overwrite=False, dobundle=False):
     h=fits.PrimaryHDU()
     apq = fits.open(apqPath)[0].header
     for card in ['RA','DEC','ROTPOS','AZ','ALT','IPA'] :
-        h.header[card] = apq[card]
+        try: h.header[card] = apq[card]
+        except KeyError: pass
     h.header['CONFIGID'] = int(configid)
     hdulist.append(h)
     hdulist.append(fits.BinTableHDU(out))

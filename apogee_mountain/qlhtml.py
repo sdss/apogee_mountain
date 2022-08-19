@@ -34,12 +34,18 @@ def qlhtml(mjd5,clobber=False) :
           try:
             if clobber or not os.path.exists('/data/apogee/quickred/{:d}/apq-{:d}_flux.png'.format(mjd5,im)) :
                 flux(im,hard=True)
-            ra=q[0].header['BOREOFFX']
-            dec=q[0].header['BOREOFFY']
-            rot=q[0].header['ROTPOS']
+            try : ra=q[0].header['BOREOFFX']
+            except : ra=0.
+            try : dec=q[0].header['BOREOFFY']
+            except : dec=0.
+            try : rot=q[0].header['ROTPOS']
+            except : rot=0.
+            if not isinstance(ra, float) : ra=0.
+            if not isinstance(dec, float) : dec=0.
+            if not isinstance(rot, float) : rot=0.
             fp.write('<TR><TD>{:d}<TD>{:f}<br>{:f}<br>{:f}<TD><A HREF=apq-{:d}_flux.png> <IMG SRC=apq-{:d}_flux.png WIDTH=800></A></TD>\n'.format(
                                   im,ra,dec,rot,im,im))
-            fp.write('<TD><A HREF='+prefix+'Raw-{:d}_thumb.png> <IMG SRC='+prefix+'Raw-{:d}_thumb.png WIDTH=500></A></TD>\n'.format(im,im))
+            fp.write('<TD><A HREF={:s}Raw-{:d}_thumb.png> <IMG SRC={:s}Raw-{:d}_thumb.png WIDTH=500></A></TD>\n'.format(prefix,im,prefix,im))
           except: print('error',file)
 
     fp.write('</TABLE></BODY></HTML>\n')
@@ -53,11 +59,11 @@ def config(cid,specid=2,parent=True) :
     if isinstance(cid,str):
         conf = yanny(cid)
     else :
-        conf = yanny('/home/sdss5/software/sdsscore/main/apo/summary_files/{:04d}XX/confSummary-{:d}.par'.format(cid//100,cid))
+        conf = yanny('{:s}/{:s}/summary_files/{:04d}XX/confSummary-{:d}.par'.format(os.environ['SDSSCORE_DIR'],observatory.lower(),cid//100,cid))
         try :
             parent = int(conf['parent_configuration'])
             if parent > 0 :
-                conf = yanny('/home/sdss5/software/sdsscore/main/apo/summary_files/{:04d}XX/confSummary-{:d}.par'.format(parent//100,parent))
+                conf = yanny('{:s}/{:s}/summary_files/{:04d}XX/confSummary-{:d}.par'.format(os.environ['SDSSCORE_DIR'],observatory.lower(),parent//100,parent))
         except :  pass
     gd =np.where((conf['FIBERMAP']['spectrographId'] == specid) & (conf['FIBERMAP']['fiberId'] > 0) )[0]
     return conf['FIBERMAP'][gd]
@@ -131,6 +137,11 @@ def flux(im,inst='APOGEE',thresh=100,cid=None,hard=False) :
         ax[1].plot([8,14],[8-zero,14-zero])
     ylim=ax[1].get_ylim()
     ax[1].set_ylim([ylim[1],ylim[0]])
+    xlim=ax[1].get_xlim()
+    print(mag[i2[sci]].min())
+    print(mag[i2[sci]].max())
+    print(xlim)
+    ax[1].set_xlim([8,15])
 
     # cumulative histogram of flux
     bins=np.arange(-100,1000,10)

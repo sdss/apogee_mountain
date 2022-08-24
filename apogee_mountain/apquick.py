@@ -54,6 +54,9 @@ if observatory == "APO":
     prefix = 'ap'
 else:
     prefix = 'as'
+    # Fix plugmap_dir for lco
+    # plugmap_dir: /home/sdss5/software/sdsscore/main/apo/summary_files/
+    config['apogee_mountain']['plugmap_dir'] = config['apogee_mountain']['plugmap_dir'].replace('apo','lco')
 
 def getmjd(frame) :
     """ Get chracter MJD from frame number """
@@ -776,7 +779,7 @@ def runquick(framenum,lastread=None,hfid=11.0,plugfile=None,ncol=51):
     if config['apogee_mountain'].get('plugmap_dir') is not None:
         plugdir = config['apogee_mountain'].get('plugmap_dir')
     else:
-        plugdir = os.environ['SDSSCORE_DIR']+'apo/summary_files/'
+        plugdir = os.environ['SDSSCORE_DIR']+observatory.lower()+'/summary_files/'
         #plugdir = '/data/apogee/plugmaps/'
     # Load the reads
     nfowler = 2

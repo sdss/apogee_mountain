@@ -478,7 +478,7 @@ def boxextract(frame,tracestr,fibers=None,xlo=0,xhi=None):
         num = yhi-ylo+1
 
         # Make a MASK based on the trace and FWHM
-        yy = np.resize(np.repeat(np.arange(ylo,yhi+1),ncol),(ncol,num))
+        yy = np.zeros(ncol,int).reshape(-1,1) + np.arange(ylo,yhi+1).reshape(1,-1)
         ymid2d = np.resize(np.repeat(ymid,num),(ncol,num))
         mask = np.array((yy >= np.floor(ymid2d-fwhm)) & (yy <= np.ceil(ymid2d+fwhm)),dtype=int)
         # Flux

@@ -19,7 +19,7 @@ import subprocess
 import traceback
 import tempfile
 import shutil
-from . import apqbundle, apzip, apquick
+from . import apqbundle, apzip, apquick, makeEddieFiles, qlhtml
 
 observatory = os.getenv("OBSERVATORY")
 if observatory == "APO":
@@ -356,6 +356,9 @@ def apcheck(mjd=None,today=False,clobber=False,nomd5=False,doall=False,copyplug=
                     try:
                         frame, spec, cat, coefstr = apquick.runquick(filenumber,ncol=2048)                    
                         apquick.writeresults(quickfile, frame, spec, cat, coefstr)
+                        makeEddieFiles.makeEddieFiles(expid=filenumber,overwrite=True)
+                        qlhtml.qlhtml(mjd)
+
                     except:
                         print('Problem in apquick')
                         traceback.print_exc()

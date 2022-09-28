@@ -96,7 +96,7 @@ def flux(im,inst='APOGEE',thresh=100,cid=None,hard=False) :
             fiberid = 300-np.arange(300)
             flux = np.median(im.data,axis=1)
         # get the configuration, allowing for a parent configuration
-        c = config(int(cid),specid=2)
+        c = config(int(cid),specid=2)[0]
         # match the fiberids
         i1, i2 = match.match(fiberid,c['fiberId'])
         mag = c['h_mag']
@@ -106,7 +106,7 @@ def flux(im,inst='APOGEE',thresh=100,cid=None,hard=False) :
         print(im.header.get('CONFID'))
         cid = im.header.get('CONFID')
         des = im.header.get('DESIGNID')
-        c = config(cid,specid=1)
+        c = config(cid,specid=1)[0]
         i1, i2 = match.match(1+np.arange(500),c['fiberId'])
         mag = c['mag'][:,1]
         flux = np.median(im.data,axis=1)

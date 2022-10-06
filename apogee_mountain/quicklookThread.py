@@ -224,7 +224,7 @@ def do_quicklook(args,plugfile):
                           numReadsCommanded, delta_snr2_standard, exptype,
                           namedDitherPos)
                 print(reply)
-                actor.bcast.inform(reply)
+                actor.write(message_code="i", message={'text': reply})
                 #reply_queue.put(('utrData',coefstr['framenum'][0],coefstr['read'][0],
                 #                 coefstr['hmag_fid'][0],coefstr['snr_fid'][0]))
                 return coefstr

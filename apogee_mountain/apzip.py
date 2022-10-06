@@ -318,9 +318,10 @@ def apzip(files,delete=True,verbose=True):
         # -C suppresses checksum update
         #out = subprocess.run(['fpack','-C',outfile_precmp],shell=False,capture_output=True)  # python 2
         out = subprocess.check_output(['fpack','-C',outfile_precmp],shell=False)  # python 2
+        out = out.decode()
         if out.strip() != '':
             print('fpack error')
-            print(out.stdout.strip().decode())
+            print(out)
             if os.path.exists(outfile_precmp): os.remove(outfile_precmp)
             return
     except:

@@ -1,5 +1,7 @@
-
-from __future__ import print_function
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+#
+# updated 10/07/2022 John Donor
 
 __authors__ = 'David Nidever <dnidever@montana.edu>'
 __version__ = '20210608'  # yyyymmdd
@@ -7,14 +9,12 @@ __version__ = '20210608'  # yyyymmdd
 
 import os
 import traceback
-import threading
+# import threading
 from astropy.io import fits
 from . import apquick,thumbnail,makeEddieFiles,qlhtml
 from . import config  # import the loaded config
 
-from peewee import (Model, PostgresqlDatabase, FloatField,
-                    IntegerField, TextField, AutoField)
-from playhouse.postgres_ext import ArrayField
+from sdssdb.peewee.sdss5db.opsdb import Quicklook, Quickred, CameraFrame
 
 observatory = os.getenv('OBSERVATORY')
 if observatory=='APO':
@@ -24,78 +24,78 @@ else:
     #database = PostgresqlDatabase('sdss5db', user='sdss', host='10.8.68.27')
     prefix = 'as'
 
-database = PostgresqlDatabase('sdss5db', user='sdss', host='sdss5-db')
-#database = PostgresqlDatabase('sdss5db', user='sdss', host='10.25.1.130')
-database.connect()
+# database = PostgresqlDatabase('sdss5db', user='sdss', host='sdss5-db')
+# #database = PostgresqlDatabase('sdss5db', user='sdss', host='10.25.1.130')
+# database.connect()
 
-class Quicklook(Model):
+# class Quicklook(Model):
 
-    pk = AutoField()
-    exposure_pk = IntegerField()
-    snr_standard = FloatField()
-    logsnr_hmag_coef = ArrayField(field_class=FloatField)
-    readnum = IntegerField()
-    exptype = TextField()
-    hmag_standard = FloatField()
-    snr_standard_scale = FloatField()
-    snr_predict = FloatField()
-    logsnr_hmag_coef_all = ArrayField(field_class=FloatField)
-    zeropt = FloatField()
+#     pk = AutoField()
+#     exposure_pk = IntegerField()
+#     snr_standard = FloatField()
+#     logsnr_hmag_coef = ArrayField(field_class=FloatField)
+#     readnum = IntegerField()
+#     exptype = TextField()
+#     hmag_standard = FloatField()
+#     snr_standard_scale = FloatField()
+#     snr_predict = FloatField()
+#     logsnr_hmag_coef_all = ArrayField(field_class=FloatField)
+#     zeropt = FloatField()
 
-    class Meta:
-        database = database
-        # schema = 'opsdb'
-        observatory = os.getenv("OBSERVATORY")
-        if observatory == "APO":
-            schema = 'opsdb_apo'
-        else:
-            schema = 'opsdb_lco'
-        table_name = 'quicklook'
+#     class Meta:
+#         database = database
+#         # schema = 'opsdb'
+#         observatory = os.getenv("OBSERVATORY")
+#         if observatory == "APO":
+#             schema = 'opsdb_apo'
+#         else:
+#             schema = 'opsdb_lco'
+#         table_name = 'quicklook'
 
 
-class Quickred(Model):
+# class Quickred(Model):
 
-    pk = AutoField()
-    exposure_pk = IntegerField()
-    snr_standard = FloatField()
-    logsnr_hmag_coef = ArrayField(field_class=FloatField)
-    dither_pixpos = FloatField()
-    dither_named = TextField()
-    snr_source = TextField()
-    hmag_standard = FloatField()
-    snr_standard_scale = FloatField()
-    #snr_predict = FloatField()
-    logsnr_hmag_coef_all = ArrayField(field_class=FloatField)
-    zeropt = FloatField()
+#     pk = AutoField()
+#     exposure_pk = IntegerField()
+#     snr_standard = FloatField()
+#     logsnr_hmag_coef = ArrayField(field_class=FloatField)
+#     dither_pixpos = FloatField()
+#     dither_named = TextField()
+#     snr_source = TextField()
+#     hmag_standard = FloatField()
+#     snr_standard_scale = FloatField()
+#     #snr_predict = FloatField()
+#     logsnr_hmag_coef_all = ArrayField(field_class=FloatField)
+#     zeropt = FloatField()
     
-    class Meta:
-        database = database
-        # schema = 'opsdb'
-        observatory = os.getenv("OBSERVATORY")
-        if observatory == "APO":
-            schema = 'opsdb_apo'
-        else:
-            schema = 'opsdb_lco'
-        table_name = 'quickred'
+#     class Meta:
+#         database = database
+#         # schema = 'opsdb'
+#         observatory = os.getenv("OBSERVATORY")
+#         if observatory == "APO":
+#             schema = 'opsdb_apo'
+#         else:
+#             schema = 'opsdb_lco'
+#         table_name = 'quickred'
 
-class CameraFrame(Model):
+# class CameraFrame(Model):
 
-    pk = AutoField()
-    exposure_pk = IntegerField()
-    camera_pk = IntegerField()
-    ql_sn2 = FloatField()
-    sn2 = FloatField()
-    comment = TextField()
+#     pk = AutoField()
+#     exposure_pk = IntegerField()
+#     camera_pk = IntegerField()
+#     ql_sn2 = FloatField()
+#     sn2 = FloatField()
+#     comment = TextField()
     
-    class Meta:
-        database = database
-        # schema = 'opsdb'
-        observatory = os.getenv("OBSERVATORY")
-        if observatory == "APO":
-            schema = 'opsdb_apo'
-        else:
-            schema = 'opsdb_lco'
-        table_name = 'camera_frame'
+#     class Meta:
+#         database = database
+#         # schema = 'opsdb'
+#         observatory = os.getenv("OBSERVATORY")
+#         if observatory == "APO":
+#             schema = 'opsdb_apo'
+#         else:
+#             schema = 'opsdb_lco'
+#         table_name = 'camera_frame'
 
 
 def getmjd(frame):
@@ -314,7 +314,7 @@ def do_quickred(args,plugfile,rawdir,dither_named):
                       numReadsCommanded, delta_snr2_standard, exptype,
                       dither_named)
             print(reply)
-            actor.bcast.inform(reply)
+            actor.write(message_code="i", message={'text': reply})
 
             # Run script to make "Eddie" files
             makeEddieFiles.makeEddieFiles(expid=framenum,overwrite=True)
@@ -336,64 +336,64 @@ def do_quickred(args,plugfile,rawdir,dither_named):
         return None
 
 
-def main(in_queue,reply_queue):
-    """Main loop for APOGEE Quicklook thread"""
+# def main(in_queue,reply_queue):
+#     """Main loop for APOGEE Quicklook thread"""
 
-    threadName = 'Quicklook'
+#     threadName = 'Quicklook'
 
-    # Get apRaw directory
-    if config['apogee_mountain'].get('raw_dir') is not None:
-        rawdir = config['apogee_mountain'].get('raw_dir')
-    else:
-        rawdir = '/data/apogee/raw/'
-    if rawdir.endswith('/') is False: rawdir+='/'
+#     # Get apRaw directory
+#     if config['apogee_mountain'].get('raw_dir') is not None:
+#         rawdir = config['apogee_mountain'].get('raw_dir')
+#     else:
+#         rawdir = '/data/apogee/raw/'
+#     if rawdir.endswith('/') is False: rawdir+='/'
 
-    plugfile = None
-    dither_named = '?'
+#     plugfile = None
+#     dither_named = '?'
 
-    while True:
-        try:
-            args = in_queue.get(block=True)
-            # Get the command
-            if type(args) is tuple:
-                msg = args[0]
-            else:
-                msg = args
-            msg = msg.upper()
+#     while True:
+#         try:
+#             args = in_queue.get(block=True)
+#             # Get the command
+#             if type(args) is tuple:
+#                 msg = args[0]
+#             else:
+#                 msg = args
+#             msg = msg.upper()
 
-            print('quicklookThread args: ',args)
-            #args = ('UTR',38110011,10)
+#             print('quicklookThread args: ',args)
+#             #args = ('UTR',38110011,10)
 
-            # Go through the command options
-            if msg == 'PING':
-                # Respond
-                reply_queue.put('PONG')
+#             # Go through the command options
+#             if msg == 'PING':
+#                 # Respond
+#                 reply_queue.put('PONG')
 
-            elif msg == 'EXIT':
-                print('Exiting thread %s' % threadName)
-                reply_queue.put('Exiting thread %s' % threadName)
-                return
+#             elif msg == 'EXIT':
+#                 print('Exiting thread %s' % threadName)
+#                 reply_queue.put('Exiting thread %s' % threadName)
+#                 return
 
-            elif msg == 'PLUGMAPINFO':
-                cmd, plate, fscan_mjd, fscan_id, plugfile = args 
+#             elif msg == 'PLUGMAPINFO':
+#                 cmd, plate, fscan_mjd, fscan_id, plugfile = args 
 
-            elif msg == 'CONFIGINFO':
-                cmd, config_id, plugfile = args 
+#             elif msg == 'CONFIGINFO':
+#                 cmd, config_id, plugfile = args 
 
-            elif msg == 'DITHERPOSITION':
-                cmd, ditherpix, dither_named = args
+#             elif msg == 'DITHERPOSITION':
+#                 cmd, ditherpix, dither_named = args
 
-            elif msg == 'UTR':
-                coefstr = do_quicklook(args,plugfile)
+#             elif msg == 'UTR':
+#                 coefstr = do_quicklook(args,plugfile)
 
-            elif msg == 'UTRDONE':
-                coefstr = do_quickred(args,plugfile,rawdir,dither_named)
+#             elif msg == 'UTRDONE':
+#                 coefstr = do_quickred(args,plugfile,rawdir,dither_named)
 
-            elif msg == 'STATUS':
-                reply_queue.put('%s is alive' % threadName)
+#             elif msg == 'STATUS':
+#                 reply_queue.put('%s is alive' % threadName)
 
-            else:
-                raise ValueError('Unknown message type %s' % msg)
-        except:
-            print('quicklookThread.main exception')
-            traceback.print_exc()
+#             else:
+#                 raise ValueError('Unknown message type %s' % msg)
+#         except:
+#             print('quicklookThread.main exception')
+#             traceback.print_exc()

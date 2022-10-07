@@ -149,6 +149,10 @@ def makeEddieFiles(expid=None, overwrite=False, dobundle=False):
     for card in ['RA','DEC','ROTPOS','AZ','ALT','IPA'] :
         try: h.header[card] = apq[card]
         except KeyError: pass
+    try:
+        int(configid)
+    except ValueError:
+        configid = -1
     h.header['CONFIGID'] = int(configid)
     hdulist.append(h)
     hdulist.append(fits.BinTableHDU(out))

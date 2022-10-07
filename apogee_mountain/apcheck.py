@@ -2,8 +2,6 @@
 
 """APCHECK.PY - Check APOGEE nightly output files """
 
-from __future__ import print_function
-
 __authors__ = 'Jon Holtzman, David Nidever <dnidever@montana.edu>'
 #__version__ = '20180922'  # yyyymmdd
 

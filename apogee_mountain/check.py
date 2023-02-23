@@ -12,14 +12,21 @@ except ImportError:
     from yaml import Loader, Dumper
 
 from dlnpyutils import utils as dln
-from apogee_drp.utils import spectra,yanny,apload,platedata,utils
-from sdss_access.path import path
+#from apogee_drp.utils import spectra,yanny,apload,platedata,utils
+#from sdss_access.path import path
 from astropy.io import fits
 from collections import OrderedDict
 from scipy.signal import medfilt2d
-from ..utils import info
+#from ..utils import info
+from . import config,apquick  # get loaded config values 
 
 # This checks APOGEE exposures to make sure that they are okay
+
+observatory = os.getenv("OBSERVATORY")
+if observatory == "APO":
+    prefix = 'ap'
+else:
+    prefix = 'as'
 
 # bitmask
 # 0 - 3D does not exist
@@ -27,6 +34,11 @@ from ..utils import info
 # 2 - wrong gangstate
 # 3 - wrong shutterstate
 # 4 - Wrong flux
+
+def getmjd(frame) :
+    """ Get chracter MJD from frame number """
+    num = (int(frame) - int(frame)%10000 ) / 10000
+    return int(num)+55562
 
 def bitmask(mask):
     """ Return values set in mask, both integers and string values"""
@@ -47,7 +59,7 @@ def bitmask(mask):
     return bits,bset
 
 
-def getinfo(num,apred,telescope):
+def getinfo(num):
     """
     Get the info needed to check various things.
 
@@ -55,56 +67,136 @@ def getinfo(num,apred,telescope):
     ----------
     num : int
        APOGEE 8-digit exposure number.
-    apred : str
-       APOGEE reduction version, e.g. 'daily'.
-    telescope : str
-       Telescope name: 'apo25m' or 'lco25m'.
 
     Returns
     -------
-    expinfo : dict
+    expinfo : table
        Dictionary with information about an exposure.
 
     Usage
     -----
     
-    expinfo = getinfo(40300010,'daily','apo25m')
+    expinfo = getinfo(40300010)
 
     """
 
     # Load info from the apRaw files
 
-    
-    observatory = telescope[0:3]
-    expinfo = info.expinfo(observatory=observatory,expnum=num)
-    # convert to dictionary
-    expinfo = dict((key, expinfo[key][0]) for key in expinfo.dtype.names) # all CAPS
-    # add some more fields
-    expinfo.update({'filename3d':'', 'exists3d':False,'filename2d':'', 'exists2d':False})
+    # Get apRaw directory
+    if config['apogee_mountain'].get('raw_dir') is not None:
+        rawdir = config['apogee_mountain'].get('raw_dir')
+    else:
+        rawdir = '/data/apogee/raw/'
+    mjd = getmjd(num)
+    rawdir += str(mjd)+'/'   # add MJD5 subdirectory
+    files = glob(rawdir+"/"+prefix+"Raw-"+str(num)+"-???.fits")
+    nfiles = len(files)
+    files.sort()
 
-    load = apload.ApLoad(apred=apred,telescope=telescope)
-
-    # Does 3D file exist
-    filename3d = load.filename('R',num=num,chips=True).replace('R-','R-b-')
-    expinfo['filename3d'] = filename3d
-    if os.path.exists(filename3d)==False:
-        expinfo['exists3d'] = False
+    dtype = np.dtype([('num',int),('nread',int),('nraw',int),('file',str,200),
+                      ('exptype',np.str,20),('arctype',np.str,20),
+                      ('plateid',np.str,20),('configid',np.str,50),('designid',np.str,50),
+                      ('fieldid',np.str,50),('exptime',float),('dateobs',np.str,50),
+                      ('gangstate',np.str,20),('shutter',np.str,20),('calshutter',np.str,20),
+                      ('mjd',int),('observatory',(np.str,10)),('dithpix',float)])
+    expinfo = np.zeros(1,dtype=dtype)
+    expinfo['num'][0] = num
+    if nfiles==0:
         return expinfo
-    else:
-        expinfo['exists3d'] = True
-    # Does 2D file exist
-    mjd = int(load.cmjd(num))
-    filename2d = load.filename('2D',num=num,mjd=mjd,chips=True).replace('2D-','2D-b-')
-    expinfo['filename2d'] = filename2d
-    if os.path.exists(filename2d)==False:
-        expinfo['exists2d'] = False
-    else:
-        expinfo['exists2d'] = True
+    head = fits.getheader(files[0])
+    base,ext = os.path.splitext(os.path.basename(files[0]))
+    expinfo['nread'][0] = head.get('nframes')
+    expinfo['nraw'][0] = len(files)
+    expinfo['file'][0] = files[0]
+    expinfo['exptype'][0] = head.get('exptype')
+    expinfo['plateid'][0] = head.get('plateid')
+    expinfo['configid'][0] = head.get('configid')
+    expinfo['designid'][0] = head.get('designid')
+    expinfo['fieldid'][0] = head.get('fieldid')
+    expinfo['exptime'][0] = head.get('exptime')
+    expinfo['dateobs'][0] = head.get('date-obs')
+    mjd = int(getmjd(num))
+    expinfo['mjd'] = mjd
+    expinfo['observatory'] = observatory
+    # Arc types
+    if expinfo['exptype'][0]=='ARCLAMP':
+        if head.get('lampune')==1:
+            expinfo['arctype'][0] = 'UNE'
+        elif head.get('lampthar')==1:
+            expinfo['arctype'][0] = 'THAR'
+        else:
+            expinfo['arctype'][0] = 'None'
+    # FPI
+    if expinfo['exptype'][0]=='ARCLAMP' and expinfo['arctype'][0]=='None' and head.get('OBSCMNT')=='FPI':
+        expinfo['exptype'][0] = 'FPI'
+        
+    # Sky flat
+    if expinfo['exptype'][0]=='OBJECT' and expinfo['nread'][0]>10 and expinfo['nread'][0]<13 and head.get('OBSCMNT').lower().replace(' ','')[0:3]=='sky':
+        expinfo['exptype'][0] = 'SKYFLAT'
+
+    # Dither position
+    expinfo['dithpix'][0] = head.get('dithpix')
+    # Gang state
+    #  gangstat wasn't working properly until MJD=59592
+    if mjd>=59592:
+        expinfo['gangstate'][0] = head.get('gangstat')
+    # APOGEE Shutter state
+    #  shutter wasn't working perly until MJD=59592
+    if mjd>=59592:
+        expinfo['shutter'][0] = head.get('shutter')
+    # CalBox shutter status
+    lampshtr = head.get('lampshtr')
+    if lampshtr is not None:
+        if lampshtr:
+            expinfo['calshutter'][0] = 'Open'
+        else:
+            expinfo['calshutter'][0] = 'Closed'
 
     return expinfo
 
+def getim(framenum):
+    """
+    Load the green detector image and perform basic Fowler sampling.
 
-def check_dark(num,apred,telescope):
+    Parameters
+    ----------
+    framenum : int
+       8-digit frame number.
+
+    Returns
+    -------
+    im : numpy array
+       2048x2048 image of the green detector.
+
+    Example
+    -------
+
+    im = getim(44350121)
+
+    """
+
+    # Get apRaw directory
+    if config['apogee_mountain'].get('raw_dir') is not None:
+        rawdir = config['apogee_mountain'].get('raw_dir')
+    else:
+        rawdir = '/data/apogee/raw/'
+    mjd = getmjd(framenum)
+    rawdir += str(mjd)+'/'   # add MJD5 subdirectory
+    # Load the reads
+    nfowler = 2
+    bframes,eframes,nreads = apquick.loadframes(rawdir,framenum,nfowler=nfowler)
+    if bframes is None:
+        print('Cannot run quicklook')
+        return None
+    head = eframes[-1].head.copy()   # header of last read
+    nframes = np.int(head['NFRAMES'])
+    exptype = head.get('EXPTYPE')
+    if exptype is None: exptype=''
+    # Do Fowler/CDS collapse
+    im = apquick.fowler(bframes,eframes)
+    return im
+
+def check_dark(im,expinfo):
     """
     Perform quality checks on a DARK exposure.
 
@@ -112,10 +204,8 @@ def check_dark(num,apred,telescope):
     ----------
     num : int
        APOGEE 8-digit exposure number.
-    apred : str
-       APOGEE reduction version, e.g. 'daily'.
-    telescope : str
-       Telescope name: 'apo25m' or 'lco25m'.
+    expinfo : table
+       Information about the exposure. 
 
     Returns
     -------
@@ -128,25 +218,17 @@ def check_dark(num,apred,telescope):
     Usage
     -----
     
-    avgflux,mask = check_dark(40300010,'daily','apo25m')
+    avgflux,mask = check_dark(im,expinfo)
 
     """
 
     mask = 0
-    load = apload.ApLoad(apred=apred,telescope=telescope)
-    # Get information
-    # exists3d, nread, gangstat, shutter, exists2d
-    expinfo = getinfo(num)
 
     # Go over the cases
     #------------------
 
-    # 0 - 3D file does not exist 
-    if expinfo['exists3d']==False:
-        mask |= 2**0
-        return mask
     # 1 - Less than 3 reads
-    if expinfo['nread']<3 or expinfo['nread'] is None:
+    if expinfo['nread'][0]<3 or expinfo['nread'][0] is None:
         mask |= 2**1
         return mask
     # 2 - Wrong gang state
@@ -154,34 +236,29 @@ def check_dark(num,apred,telescope):
     # 3 - Wrong shutter state
     if expinfo['shutter'] is not None:
         # shutter must be closed for dark
-        if expinfo['shutter']=='Open':
+        if expinfo['shutter'][0]=='Open':
             mask |= 2**3
     # 4 - Wrong flux
-    avgpeakflux_perread = None
-    if expinfo['exists2d']==True:
-        im = fits.getdata(expinfo['filename2d'],1)
-        med = np.median(im[:,900:1100])
-        avgpeakflux = med
-        avgpeakflux_perread = avgpeakflux/expinfo['nread']        
-        # Check the flux
-        if avgpeakflux_perread>100:
-            mask |= 2**4
+    med = np.median(im[:,900:1100])
+    avgpeakflux = med
+    avgpeakflux_perread = avgpeakflux/expinfo['nread'][0]
+    # Check the flux
+    if avgpeakflux_perread>100:
+        mask |= 2**4
 
     return avgpeakflux_perread,mask
 
 
-def check_object(num,apred,telescope):
+def check_object(im,expinfo):
     """
     Perform quality checks on a OBJECT exposure.
 
     Parameters
     ----------
-    num : int
-       APOGEE 8-digit exposure number.
-    apred : str
-       APOGEE reduction version, e.g. 'daily'.
-    telescope : str
-       Telescope name: 'apo25m' or 'lco25m'.
+    im : numpy array
+       Green detector image.
+    expinfo : table
+       Information about the exposure.
 
     Returns
     -------
@@ -194,68 +271,54 @@ def check_object(num,apred,telescope):
     Usage
     -----
     
-    avgflux,mask = check_object(40300010,'daily','apo25m')
+    avgflux,mask = check_object(im,expinfo)
 
     """
 
     mask = 0
-    load = apload.ApLoad(apred=apred,telescope=telescope)
-    # Get information
-    # exists3d, nread, gangstat, shutter, exists2d
-    expinfo = getinfo(num,apred,telescope)
 
     # Go over the cases
     #------------------
 
-    # 0 - 3D file does not exist 
-    if expinfo['exists3d']==False:
-        mask |= 2**0
-        return mask
     # 1 - Less than 3 reads
-    if expinfo['nread']<3 or expinfo['nread'] is None:
+    if expinfo['nread'][0]<3 or expinfo['nread'][0] is None:
         mask |= 2**1
         return mask
     # 2 - Wrong gang state
     # gang state not working for LCO FPS commissioning
-    if expinfo['gangstate'] != '' and telescope != 'lco25m':
-        if expinfo['gangstate']=='Podium':
+    if expinfo['gangstate'][0] != '' and observatory != 'LCO':
+        if expinfo['gangstate'][0]=='Podium':
             mask |= 2**2
     # 3 - Wrong shutter state
     if expinfo['shutter'] != '':
         # shutter must be open for object exposures
-        if expinfo['shutter']=='Closed':
+        if expinfo['shutter'][0]=='Closed':
             mask |= 2**3
     # 4 - Wrong flux
-    avgpeakflux_perread = None
-    if expinfo['exists2d']==True:
-        im = fits.getdata(expinfo['filename2d'],1)
-        # There's a bright sky line around X=1117
-        sub = im[:,1117-100:1117+100]
-        smsub = medfilt2d(sub,(1,7))  # smooth in spectral axis
-        resmsub = dln.rebin(smsub,(2048//8,200),tot=True) # rebin in spatial axis
-        peakflux = np.nanmax(resmsub,axis=1)  # peak flux feature in spectral dim.
-        avgpeakflux = np.nanmean(peakflux)
-        avgpeakflux_perread = avgpeakflux/expinfo['nread']        
-        # Check skyline flux
-        if avgpeakflux_perread<100:  # DLN 08/22/2022, changed from 200->100
-            mask |= 2**4
-        #print('object',med/expinfo['nread'])
+    # There's a bright sky line around X=1117
+    sub = im[:,1117-100:1117+100]
+    smsub = medfilt2d(sub,(1,7))  # smooth in spectral axis
+    resmsub = dln.rebin(smsub,(2048//8,200),tot=True) # rebin in spatial axis
+    peakflux = np.nanmax(resmsub,axis=1)  # peak flux feature in spectral dim.
+    avgpeakflux = np.nanmean(peakflux)
+    avgpeakflux_perread = avgpeakflux/expinfo['nread'][0]
+    # Check skyline flux
+    if avgpeakflux_perread<100:  # DLN 08/22/2022, changed from 200->100
+        mask |= 2**4
 
     return avgpeakflux_perread,mask
 
 
-def check_domeflat(num,apred,telescope):
+def check_domeflat(im,expinfo):
     """
     Perform quality checks on a DOMEFLAT exposure.
 
     Parameters
     ----------
-    num : int
-       APOGEE 8-digit exposure number.
-    apred : str
-       APOGEE reduction version, e.g. 'daily'.
-    telescope : str
-       Telescope name: 'apo25m' or 'lco25m'.
+    im : numpy array
+       Green detector image.
+    expinfo : table
+       Information about the exposure.
 
     Returns
     -------
@@ -268,65 +331,51 @@ def check_domeflat(num,apred,telescope):
     Usage
     -----
     
-    avgflux,mask = check_domeflat(40300010,'daily','apo25m')
+    avgflux,mask = check_domeflat(im,expinfo)
 
     """
 
     mask = 0
-    load = apload.ApLoad(apred=apred,telescope=telescope)
-    # Get information
-    # exists3d, nread, gangstate, shutter, exists2d
-    expinfo = getinfo(num,apred,telescope)
 
     # Go over the cases
     #------------------
 
-    # 0 - 3D file does not exist 
-    if expinfo['exists3d']==False:
-        mask |= 2**0
-        return mask
     # 1 - Less than 3 reads
-    if expinfo['nread']<3 or expinfo['nread'] is None:
+    if expinfo['nread'][0]<3 or expinfo['nread'][0] is None:
         mask |= 2**1
         return mask
     # 2 - Wrong gang state
     # gang state not working for LCO FPS commissioning
-    if expinfo['gangstate'] != '' and telescope != 'lco25m':    
-        if expinfo['gangstate']=='Podium':
+    if expinfo['gangstate'][0] != '' and observatory != 'LCO':    
+        if expinfo['gangstate'][0]=='Podium':
             mask |= 2**2
     # 3 - Wrong shutter state
-    if expinfo['shutter'] != '' and telescope != 'lco25m':
+    if expinfo['shutter'][0] != '' and observatory != 'LCO':
         # shutter must be open for domeflat exposures for apo25m
-        if expinfo['shutter']=='Closed':
+        if expinfo['shutter'][0]=='Closed':
             mask |= 2**3
     # 4 - Wrong flux
-    avgpeakflux_perread = None
-    if expinfo['exists2d']==True:
-        im = fits.getdata(expinfo['filename2d'],1)
-        medim = np.nanmedian(im[:,900:1100],axis=1)
-        remedim = dln.rebin(medim,2048//8,tot=True) # rebin in spatial axis
-        avgpeakflux = np.nanmean(remedim)
-        avgpeakflux_perread = avgpeakflux/expinfo['nread']        
-        # Check the flux
-        if avgpeakflux_perread<500:
-            mask |= 2**4
-        #print('domeflat',med/expinfo['nread'])
+    medim = np.nanmedian(im[:,900:1100],axis=1)
+    remedim = dln.rebin(medim,2048//8,tot=True) # rebin in spatial axis
+    avgpeakflux = np.nanmean(remedim)
+    avgpeakflux_perread = avgpeakflux/expinfo['nread'][0]
+    # Check the flux
+    if avgpeakflux_perread<500:
+        mask |= 2**4
 
     return avgpeakflux_perread,mask
 
 
-def check_quartzflat(num,apred,telescope):
+def check_quartzflat(im,expinfo):
     """
     Perform quality checks on a QUARTZFLAT exposure.
 
     Parameters
     ----------
-    num : int
-       APOGEE 8-digit exposure number.
-    apred : str
-       APOGEE reduction version, e.g. 'daily'.
-    telescope : str
-       Telescope name: 'apo25m' or 'lco25m'.
+    im : numpy array
+       Green detector image.
+    expinfo : table
+       Information about the exposure.
 
     Returns
     -------
@@ -339,69 +388,55 @@ def check_quartzflat(num,apred,telescope):
     Usage
     -----
     
-    avgflux,mask = check_quartzflat(40300010,'daily','apo25m')
+    avgflux,mask = check_quartzflat(im,expinfo)
 
     """
 
     mask = 0
-    load = apload.ApLoad(apred=apred,telescope=telescope)
-    # Get information
-    # exists3d, nread, gangstate, shutter, exists2d
-    expinfo = getinfo(num,apred,telescope)
 
     # Go over the cases
     #------------------
 
-    # 0 - 3D file does not exist 
-    if expinfo['exists3d']==False:
-        mask |= 2**0
-        return mask
     # 1 - Less than 3 reads
-    if expinfo['nread']<3 or expinfo['nread'] is None:
+    if expinfo['nread'][0]<3 or expinfo['nread'][0] is None:
         mask |= 2**1
         return mask
     # 2 - Wrong gang state
-    if expinfo['gangstate'] != '':
-        if expinfo['gangstate']!='Podium':
+    if expinfo['gangstate'][0] != '':
+        if expinfo['gangstate'][0]!='Podium':
             mask |= 2**2
     # 3 - Wrong APOGEE shutter state
-    if expinfo['shutter'] != '' and telescope != 'lco25m':
+    if expinfo['shutter'][0] != '' and observatory != 'LCO':
         # shutter must be open for quartzflat exposures for apo25m
-        if expinfo['shutter']=='Closed':
+        if expinfo['shutter'][0]=='Closed':
             mask |= 2**3
     # cal shutter state
     if expinfo['calshutter'] != '':
         # shutter must be open for quartzflat exposures
-        if expinfo['calshutter']==False:
+        if expinfo['calshutter'][0]==False:
             mask |= 2**3            
     # 4 - Wrong flux
-    avgpeakflux_perread = None
-    if expinfo['exists2d']==True:
-        im = fits.getdata(expinfo['filename2d'],1)
-        medim = np.nanmedian(im[:,900:1100],axis=1)
-        remedim = dln.rebin(medim,2048//8,tot=True) # rebin in spatial axis
-        avgpeakflux = np.nanmean(remedim)
-        avgpeakflux_perread = avgpeakflux/expinfo['nread']        
-        # Check the flux
-        if avgpeakflux_perread<500:
-            mask |= 2**4
-        #print('quartzflat',med/expinfo['nread'])
+    medim = np.nanmedian(im[:,900:1100],axis=1)
+    remedim = dln.rebin(medim,2048//8,tot=True) # rebin in spatial axis
+    avgpeakflux = np.nanmean(remedim)
+    avgpeakflux_perread = avgpeakflux/expinfo['nread'][0]
+    # Check the flux
+    if avgpeakflux_perread<500:
+        mask |= 2**4
 
     return avgpeakflux_perread,mask
 
 
-def check_arclamp(num,apred,telescope):
+def check_arclamp(im,expinfo):
     """
     Perform quality checks on a ARCLAMP exposure.
 
     Parameters
     ----------
-    num : int
-       APOGEE 8-digit exposure number.
-    apred : str
-       APOGEE reduction version, e.g. 'daily'.
-    telescope : str
-       Telescope name: 'apo25m' or 'lco25m'.
+    im : numpy array
+       Green detector image.
+    expinfo : table
+       Information about the exposure.
 
     Returns
     -------
@@ -414,84 +449,70 @@ def check_arclamp(num,apred,telescope):
     Usage
     -----
     
-    avgflux,mask = check_arclamp(40300010,'daily','apo25m')
+    avgflux,mask = check_arclamp(im,expinfo)
 
     """
 
     mask = 0
-    load = apload.ApLoad(apred=apred,telescope=telescope)
-    # Get information
-    # exists3d, nread, gangstate, shutter, exists2d
-    expinfo = getinfo(num,apred,telescope)
 
     # Go over the cases
     #------------------
 
-    # 0 - 3D file does not exist 
-    if expinfo['exists3d']==False:
-        mask |= 2**0
-        return mask
     # 1 - Less than 3 reads
-    if expinfo['nread']<3 or expinfo['nread'] is None:
+    if expinfo['nread'][0]<3 or expinfo['nread'][0] is None:
         mask |= 2**1
         return mask
     # 2 - Wrong gang state
-    if expinfo['gangstate'] != '':
-        if expinfo['gangstate']!='Podium':
+    if expinfo['gangstate'][0] != '':
+        if expinfo['gangstate'][0]!='Podium':
             mask |= 2**2
     # 3 - Wrong shutter state
-    if expinfo['shutter'] != '' and telescope != 'lco25m':
+    if expinfo['shutter'][0] != '' and observatory != 'LCO':
         # shutter must be open for arclamp exposures
-        if expinfo['shutter']=='Closed':
+        if expinfo['shutter'][0]=='Closed':
             mask |= 2**3
     # cal shutter state
-    if expinfo['calshutter'] != '':
+    if expinfo['calshutter'][0] != '':
         # shutter must be open for arclamp exposures
-        if expinfo['calshutter']==False:
+        if expinfo['calshutter'][0]==False:
             mask |= 2**3            
     # 4 - Wrong flux
-    avgpeakflux_perread = None
-    if expinfo['exists2d']==True:
-        im = fits.getdata(expinfo['filename2d'],1)
-        head = fits.getheader(expinfo['filename2d'])
-        # UNE
-        #  bright line at X=1452
-        if head.get('LAMPUNE')==True:
-            sub = im[:,1452-100:1452+100]
-            thresh = 40
-        # THARNE
-        #  bright line at X=1566
-        elif head.get('LAMPTHAR')==True:
-            sub = im[:,1566-100:1566+100]
-            thresh = 1000
-        else:
-            sub = im[:,900:1100]
-            thresh = 10
-        smsub = medfilt2d(sub,(1,7))  # smooth in spectral axis
-        resmsub = dln.rebin(smsub,(2048//8,200),tot=True) # rebin in spatial axis
-        peakflux = np.nanmax(resmsub,axis=1)  # peak flux feature in spectral dim.
-        avgpeakflux = np.nanmean(peakflux)
-        avgpeakflux_perread = avgpeakflux/expinfo['nread']
-        # Check the line flux
-        if avgpeakflux_perread<thresh:
-            mask |= 2**4
-        #print('arclamp',med/expinfo['nread'])
+    # UNE
+    #  bright line at X=1452
+    arctype = expinfo['arctype'][0]
+    if arctype=='UNE':
+        sub = im[:,1452-100:1452+100]
+        thresh = 40
+    # THARNE
+    #  bright line at X=1566
+    elif arctype=='THAR':
+        sub = im[:,1566-100:1566+100]
+        thresh = 1000
+    else:
+        sub = im[:,900:1100]
+        thresh = 10
+    smsub = medfilt2d(sub,(1,7))  # smooth in spectral axis
+    resmsub = dln.rebin(smsub,(2048//8,200),tot=True) # rebin in spatial axis
+    peakflux = np.nanmax(resmsub,axis=1)  # peak flux feature in spectral dim.
+    avgpeakflux = np.nanmean(peakflux)
+    avgpeakflux_perread = avgpeakflux/expinfo['nread'][0]
+    # Check the line flux
+    if avgpeakflux_perread<thresh:
+        mask |= 2**4
         
     return avgpeakflux_perread,mask
 
 
-def check_fpi(num,apred,telescope):
+def check_fpi(im,expinfo):
     """
     Perform quality checks on a FPI exposure.
 
     Parameters
     ----------
-    num : int
-       APOGEE 8-digit exposure number.
-    apred : str
-       APOGEE reduction version, e.g. 'daily'.
-    telescope : str
-       Telescope name: 'apo25m' or 'lco25m'.
+    im : numpy array
+       Green detector image.
+    expinfo : table
+       Information about the exposure.
 
     Returns
     -------
@@ -504,70 +525,57 @@ def check_fpi(num,apred,telescope):
     Usage
     -----
     
-    avgflux,mask = check_fpi(40300010,'daily','apo25m')
+    avgflux,mask = check_fpi(im,expinfo)
 
     """
 
     mask = 0
-    load = apload.ApLoad(apred=apred,telescope=telescope)
-    # Get information
-    # exists3d, nread, gangstate, shutter, exists2d
-    expinfo = getinfo(num,apred,telescope)
 
     # Go over the cases
     #------------------
 
-    # 0 - 3D file does not exist 
-    if expinfo['exists3d']==False:
-        mask |= 2**0
-        return mask
     # 1 - Less than 3 reads
-    if expinfo['nread']<3 or expinfo['nread'] is None:
+    if expinfo['nread'][0]<3 or expinfo['nread'][0] is None:
         mask |= 2**1
         return mask
     # 2 - Wrong gang state
-    if expinfo['gangstate'] != '':
-        if expinfo['gangstate']!='Podium':
+    if expinfo['gangstate'][0] != '':
+        if expinfo['gangstate'][0]!='Podium':
             mask |= 2**2
     # 3 - Wrong shutter state
-    if expinfo['shutter'] != '' and telescope != 'lco25m':
+    if expinfo['shutter'][0] != '' and observatory != 'LCO':
         # shutter must be open for FPI exposures for apo25m
-        if expinfo['shutter']=='Closed':
+        if expinfo['shutter'][0]=='Closed':
             mask |= 2**3
     # cal shutter state
-    if expinfo['calshutter'] != '':
+    if expinfo['calshutter'][0] != '':
         # shutter must be open for fpi exposures
-        if expinfo['calshutter']==False:
+        if expinfo['calshutter'][0]==False:
             mask |= 2**3            
     # 4 - Wrong flux
-    avgpeakflux_perread = None
-    if expinfo['exists2d']==True:
-        im = fits.getdata(expinfo['filename2d'],1)
-        sub = im[:,900:1100]
-        smsub = medfilt2d(sub,(1,7))  # smooth in spectral axis
-        resmsub = dln.rebin(smsub,(2048//8,200),tot=True) # rebin in spatial axis
-        peakflux = np.nanmax(resmsub,axis=1)  # peak flux feature in spectral dim.
-        avgpeakflux = np.nanmean(peakflux)
-        avgpeakflux_perread = avgpeakflux/expinfo['nread']
-        # Check the flux
-        if avgpeakflux_perread<70:
-            mask |= 2**4
+    sub = im[:,900:1100]
+    smsub = medfilt2d(sub,(1,7))  # smooth in spectral axis
+    resmsub = dln.rebin(smsub,(2048//8,200),tot=True) # rebin in spatial axis
+    peakflux = np.nanmax(resmsub,axis=1)  # peak flux feature in spectral dim.
+    avgpeakflux = np.nanmean(peakflux)
+    avgpeakflux_perread = avgpeakflux/expinfo['nread'][0]
+    # Check the flux
+    if avgpeakflux_perread<70:
+        mask |= 2**4
 
     return avgpeakflux_perread,mask
 
 
-def check_internalflat(num,apred,telescope):
+def check_internalflat(im,expinfo):
     """
     Perform quality checks on a INTERNALFLAT exposure.
 
     Parameters
     ----------
-    num : int
-       APOGEE 8-digit exposure number.
-    apred : str
-       APOGEE reduction version, e.g. 'daily'.
-    telescope : str
-       Telescope name: 'apo25m' or 'lco25m'.
+    im : numpy array
+       Green detector image.
+    expinfo : table
+       Information about the exposure.
 
     Returns
     -------
@@ -580,23 +588,15 @@ def check_internalflat(num,apred,telescope):
     Usage
     -----
     
-    avgflux,mask = check_internalflat(40300010,'daily','apo25m')
+    avgflux,mask = check_internalflat(im,expinfo)
 
     """
 
     mask = 0
-    load = apload.ApLoad(apred=apred,telescope=telescope)
-    # Get information
-    # exists3d, nread, gangstate, shutter, exists2d
-    expinfo = getinfo(num,apred,telescope)
 
     # Go over the cases
     #------------------
 
-    # 0 - 3D file does not exist 
-    if expinfo['exists3d']==False:
-        mask |= 2**0
-        return mask
     # 1 - Less than 3 reads
     if expinfo['nread']<3 or expinfo['nread'] is None:
         mask |= 2**1
@@ -606,36 +606,30 @@ def check_internalflat(num,apred,telescope):
         if expinfo['gangstate']!='Podium':
             mask |= 2**2
     # 3 - Wrong shutter state
-    if expinfo['shutter'] != '' and telescope != 'lco25m':
+    if expinfo['shutter'] != '' and observatory != 'LCO':
         # shutter must be open good internalflat exposures
         if expinfo['shutter']=='Closed':
             mask |= 2**3
     # 4 - Wrong flux
-    avgpeakflux_perread = None
-    if expinfo['exists2d']==True:
-        im = fits.getdata(expinfo['filename2d'],1)
-        med = np.nanmedian(im)
-        avgpeakflux_perread = med/expinfo['nread']
-        # Check the flux
-        if avgpeakflux_perread<300:
-            mask |= 2**4
-        #print('internalflat',med/expinfo['nread'])
+    med = np.nanmedian(im)
+    avgpeakflux_perread = med/expinfo['nread'][0]
+    # Check the flux
+    if avgpeakflux_perread<300:
+        mask |= 2**4
 
     return avgpeakflux_perread,mask
 
 
-def check_skyflat(num,apred,telescope):
+def check_skyflat(im,expinfo):
     """
     Perform quality checks on a SKYFLAT exposure.
 
     Parameters
     ----------
-    num : int
-       APOGEE 8-digit exposure number.
-    apred : str
-       APOGEE reduction version, e.g. 'daily'.
-    telescope : str
-       Telescope name: 'apo25m' or 'lco25m'.
+    im : numpy array
+       Green detector image.
+    expinfo : table
+       Information about the exposure.
 
     Returns
     -------
@@ -648,23 +642,15 @@ def check_skyflat(num,apred,telescope):
     Usage
     -----
     
-    avgflux,mask = check_skyflat(40300010,'daily','apo25m')
+    avgflux,mask = check_skyflat(im,expinfo)
 
     """
 
     mask = 0
-    load = apload.ApLoad(apred=apred,telescope=telescope)
-    # Get information
-    # exists3d, nread, gangstate, shutter, exists2d
-    expinfo = getinfo(num,apred,telescope)
 
     # Go over the cases
     #------------------
 
-    # 0 - 3D file does not exist 
-    if expinfo['exists3d']==False:
-        mask |= 2**0
-        return mask
     # 1 - Less than 3 reads
     if expinfo['nread']<3 or expinfo['nread'] is None:
         mask |= 2**1
@@ -679,24 +665,21 @@ def check_skyflat(num,apred,telescope):
         if expinfo['shutter']=='Closed':
             mask |= 2**3
     # 5 - Wrong flux
-    avgpeakflux_perread = None
-    if expinfo['exists2d']==True:
-        im = fits.getdata(expinfo['filename2d'],1)
-        # There's a bright sky line around X=1117
-        sub = im[:,1117-100:1117+100]
-        smsub = medfilt2d(sub,(1,7))  # smooth in spectral axis
-        resmsub = dln.rebin(smsub,(2048//8,200),tot=True) # rebin in spatial axis
-        peakflux = np.nanmax(resmsub,axis=1)  # peak flux feature in spectral dim.
-        avgpeakflux = np.nanmean(peakflux)
-        avgpeakflux_perread = avgpeakflux/expinfo['nread']        
-        # Check skyline flux
-        if avgpeakflux_perread<200:
-            mask |= 2**4
+    # There's a bright sky line around X=1117
+    sub = im[:,1117-100:1117+100]
+    smsub = medfilt2d(sub,(1,7))  # smooth in spectral axis
+    resmsub = dln.rebin(smsub,(2048//8,200),tot=True) # rebin in spatial axis
+    peakflux = np.nanmax(resmsub,axis=1)  # peak flux feature in spectral dim.
+    avgpeakflux = np.nanmean(peakflux)
+    avgpeakflux_perread = avgpeakflux/expinfo['nread'][0]
+    # Check skyline flux
+    if avgpeakflux_perread<200:
+        mask |= 2**4
 
     return avgpeakflux_perread,mask
 
 
-def check(nums,apred,telescope,verbose=True,logger=None):
+def check(nums,verbose=True,logger=None):
     """
     Perform quality checks on a list of exposures.
 
@@ -704,10 +687,6 @@ def check(nums,apred,telescope,verbose=True,logger=None):
     ----------
     nums : list
        List of APOGEE 8-digit exposure numbers.
-    apred : str
-       APOGEE reduction version, e.g. 'daily'.
-    telescope : str
-       Telescope name: 'apo25m' or 'lco25m'.
     verbose : bool, optional
        Verbose output to the screen.  Default is True.
     logger : logger, optional
@@ -722,7 +701,7 @@ def check(nums,apred,telescope,verbose=True,logger=None):
     Usage
     -----
     
-    mask = check([40300010,40300011,40300012]'daily','apo25m')
+    mask = check([40300010,40300011,40300012])
 
     """
 
@@ -739,41 +718,48 @@ def check(nums,apred,telescope,verbose=True,logger=None):
     if logger is None:
         logger = dln.basiclogger()
 
-    dt = np.dtype([('num',int),('exptype',(np.str,50)),('mask',int),('okay',bool)])
+    dt = np.dtype([('num',int),('exptype',(np.str,50)),('avgflux',float),('mask',int),('okay',bool)])
     out = np.zeros(nexp,dtype=dt)
+    out['avgflux'] = np.nan
     out['mask'] = -1
     out['okay'] = False
     if verbose:
         logger.info('NUM           EXPTYPE      MASK   OKAY')
     for i in range(nexp):
         num = nums[i]
-        expinfo = getinfo(num,apred,telescope) 
-        #print(num,expinfo['exists3d'],expinfo['gangstate'],expinfo['shutter'])
+        expinfo = getinfo(num)
+        if expinfo['nraw'][0]==0:
+            logger.info('exposure '+str(num)+' not found')
+            continue
+        im = getim(num)
         out['num'][i] = num
-        out['exptype'][i] = expinfo['exptype']
-        mask = None
+        out['exptype'][i] = expinfo['exptype'][0]
+        avgflux,mask = None,None
         # Exposure types
-        if expinfo['exptype'].lower()=='dark':
-            mask = check_dark(num,apred,telescope)
-        elif expinfo['exptype'].lower()=='object':
-            mask = check_object(num,apred,telescope)
-        elif expinfo['exptype'].lower()=='domeflat':
-            mask = check_domeflat(num,apred,telescope)
-        elif expinfo['exptype'].lower()=='quartzflat':
-            mask = check_quartzflat(num,apred,telescope)
-        elif expinfo['exptype'].lower()=='arclamp':
-            mask = check_arclamp(num,apred,telescope)
-        elif expinfo['exptype'].lower()=='fpi':
-            mask = check_fpi(num,apred,telescope)
-        elif expinfo['exptype'].lower()=='internalflat':
-            mask = check_internalflat(num,apred,telescope)
-        elif expinfo['exptype'].lower()=='skyflat':
-            mask = check_skyflat(num,apred,telescope)
+        exptype = expinfo['exptype'][0].lower()
+        if exptype=='dark':
+            avgflux,mask = check_dark(im,expinfo)
+        elif exptype=='object':
+            avgflux,mask = check_object(im,expinfo)
+        elif exptype=='domeflat':
+            avgflux,mask = check_domeflat(im,expinfo)
+        elif exptype=='quartzflat':
+            avgflux,mask = check_quartzflat(im,expinfo)
+        elif exptype=='arclamp':
+            avgflux,mask = check_arclamp(im,expinfo)
+        elif exptype=='fpi':
+            avgflux,mask = check_fpi(im,expinfo)
+        elif exptype=='internalflat':
+            avgflux,mask = check_internalflat(im,expinfo)
+        elif exptype=='skyflat':
+            avgflux,mask = check_skyflat(im,expinfo)
         else:
+            avgflux = None
             mask = None
             logger.info('exptype: '+str(expinfo['exptype'])+' not known')
         if mask is not None:
             out['mask'][i] = mask
+            out['avgflux'][i] = avgflux
             if mask == 0:
                 out['okay'][i] = True
         else:
@@ -787,7 +773,7 @@ def check(nums,apred,telescope,verbose=True,logger=None):
             else:
                 sbset = ''
                 lensbset = 0
-            fmt = '%8d  %13s  %5d  %6s  %-'+str(lensbset+2)+'s'
-            logger.info(fmt % (out['num'][i],out['exptype'][i],out['mask'][i],out['okay'][i],sbset))
+            fmt = '%8d  %13s  %7.2e  %5d  %6s  %-'+str(lensbset+2)+'s'
+            logger.info(fmt % (out['num'][i],out['exptype'][i],out['avgflux'][i],out['mask'][i],out['okay'][i],sbset))
 
     return out

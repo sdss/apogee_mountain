@@ -312,10 +312,12 @@ def fowler(bframes,eframes):
     # Fix the background level by using the upper and lower edges
     # first and last 10 rows
     # Do a linear ramp for each quadrant
-    for i in range(4):
-        med1 = np.median(im[0:10,i*512:(i+1)*512])
-        med2 = np.median(im[-10:,i*512:(i+1)*512])
-        im[:,i*512:(i+1)*512] -= (np.arange(2048).astype(float)*(med2-med1)/2047+med1).reshape(-1,1)
+    exptype = eframes[0].head['exptype']
+    if exptype != 'INTERNALFLAT' and exptype != 'DARK':
+        for i in range(4):
+            med1 = np.median(im[0:10,i*512:(i+1)*512])
+            med2 = np.median(im[-10:,i*512:(i+1)*512])
+            im[:,i*512:(i+1)*512] -= (np.arange(2048).astype(float)*(med2-med1)/2047+med1).reshape(-1,1)
 
     return im
 
@@ -787,7 +789,7 @@ def runquick(framenum,lastread=None,hfid=11.0,plugfile=None,ncol=51):
     if bframes is None:
         print('Cannot run quicklook')
         return None,None,None,None
-    head = eframes[-1].head.copy()   # header of last read
+    head = eframes[0].head.copy()   # header of first read
     nframes = np.int(head['NFRAMES'])
     exptype = head.get('EXPTYPE')
     if exptype is None: exptype=''
@@ -832,14 +834,16 @@ def runquick(framenum,lastread=None,hfid=11.0,plugfile=None,ncol=51):
     spec = boxextract(frame,tracestr,xlo=xlo,xhi=xhi)
     # Load the plugmap file
     plugmap = None
-    # Try to get fibermap filename
-    if plugfile is None:
-        configid = head.get('configid')
-        if configid is not None and str(configid) != '':
-            configgrp = '{:0>4d}XX'.format(int(configid) // 100)
-            plugfile = plugdir+'/'+configgrp+'/confSummary-'+str(configid)+'.par'
-        else:
-            print('No configID in header')
+    # Try to get fiber mapping ID from the first read header
+    configid = head.get('configid')
+    if configid is not None and str(configid) != '':
+        configgrp = '{:0>4d}XX'.format(int(configid) // 100)
+        plugfile = plugdir+'/'+configgrp+'/confSummary-'+str(configid)+'.par'
+        print('Using configid from first read header: '+str(configid))
+    else:
+        print('No configID in header.')
+        if plugfile is not None:
+            print('Using input plugfile '+str(plugfile))
     # Load plugmap/fibermap file
     if plugfile is not None:
         if os.path.exists(plugfile) is False:
@@ -947,6 +951,7 @@ def writeresults(outfile, frame, sframe, cat, coefstr, compress=False):
     head.add_history("HDU4: image/err, numpy structured array")
     fits.writeto(outfile,None,head,overwrite=True)
     hdulist = fits.open(outfile)
+    
     # HDU1: Coef structure
     if coefstr is not None:
           hdu = fits.table_to_hdu(Table(coefstr))

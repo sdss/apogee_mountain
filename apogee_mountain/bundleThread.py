@@ -9,8 +9,6 @@ __version__ = '20210608'  # yyyymmdd
 
 import os
 import traceback
-import Queue
-import threading
 from . import apqbundle
 
 def do_bundle(args):

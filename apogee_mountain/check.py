@@ -18,13 +18,28 @@ from astropy.io import fits
 from collections import OrderedDict
 from scipy.signal import medfilt2d
 #from ..utils import info
-from . import config,apquick  # get loaded config values 
+
+#from . import config,apquick  # get loaded config values 
+from apogee_mountain import config,apquick  # get loaded config values 
+from apogee_mountain import gfit
 
 # This checks APOGEE exposures to make sure that they are okay
 
 observatory = os.getenv("OBSERVATORY")
 if observatory == "APO":
     prefix = 'ap'
+    skyline = 1100
+    skyline = [1091,1100,130000/45]
+    tharline = 1566
+    tharline = [1002,902,52000/12]
+    uneline = [1022,1190,6100/40]
+    fpiline = [1022,1040,10450/45]
+    fpi1line = [528,1027,10450/45]
+    fpi2line = [1532,1030,10450/45]
+    domeline = [1022,1190,4100/5*1.3]
+    quartzline = [1022,1190,13000/10*1.3]
+    intflatref = 765
+    darkref = 1.
 else:
     prefix = 'as'
 
@@ -113,6 +128,7 @@ def getinfo(num):
     expinfo['configid'][0] = head.get('configid')
     expinfo['designid'][0] = head.get('designid')
     expinfo['fieldid'][0] = head.get('fieldid')
+    expinfo['dithpix'][0] = head.get('dithpix')
     expinfo['exptime'][0] = head.get('exptime')
     expinfo['dateobs'][0] = head.get('date-obs')
     mjd = int(getmjd(num))
@@ -183,7 +199,8 @@ def getim(framenum):
     mjd = getmjd(framenum)
     rawdir += str(mjd)+'/'   # add MJD5 subdirectory
     # Load the reads
-    nfowler = 2
+    #nfowler = 2
+    nfowler = 1
     bframes,eframes,nreads = apquick.loadframes(rawdir,framenum,nfowler=nfowler)
     if bframes is None:
         print('Cannot run quicklook')
@@ -195,6 +212,33 @@ def getim(framenum):
     # Do Fowler/CDS collapse
     im = apquick.fowler(bframes,eframes)
     return im
+
+def getline(sub,line,norm=1,plot=False) :
+    """ Do gaussian fits to a line in the center of input regions
+    """
+    xc=100
+    yc=824
+    xc=line[1]
+    yc=line[0]
+    y0,x0=np.unravel_index(np.argmax(sub[yc-5:yc+5,xc-20:xc+20]),sub[yc-5:yc+5,xc-20:xc+20].shape)
+    x0+=xc-20
+    y0+=yc-5
+    try : 
+        # marginal fit
+        #xcoeff,ycoeff= gfit.gfit_marginal(sub,x0,y0,3,verbose=False,plot=plot)
+        # central fit
+        xcoeff=gfit.gfit1d(sub[y0,:].flatten(), x0,rad=4,sig=1.5,back=0,plot=plot,verbose=False)
+        ycoeff=gfit.gfit1d(sub[:,x0].flatten(), y0,rad=4,sig=1.5,back=0,plot=plot,verbose=False)
+        xcoeff[0]*=np.sqrt(2*np.pi)*xcoeff[2]/line[2]/norm
+        ycoeff[0]*=np.sqrt(2*np.pi)*ycoeff[2]/line[2]/norm
+        xcoeff[1]-=xc
+        ycoeff[1]-=yc
+    except : 
+        xcoeff=[np.nan,np.nan,np.nan,np.nan]
+        ycoeff=[np.nan,np.nan,np.nan,np.nan]
+
+    return xcoeff, ycoeff
+
 
 def check_dark(im,expinfo):
     """
@@ -296,17 +340,18 @@ def check_object(im,expinfo):
             mask |= 2**3
     # 4 - Wrong flux
     # There's a bright sky line around X=1117
-    sub = im[:,1117-100:1117+100]
+    sub = im[:,skyline[1]-100:skyline[1]+100]
     smsub = medfilt2d(sub,(1,7))  # smooth in spectral axis
     resmsub = dln.rebin(smsub,(2048//8,200),tot=True) # rebin in spatial axis
     peakflux = np.nanmax(resmsub,axis=1)  # peak flux feature in spectral dim.
     avgpeakflux = np.nanmean(peakflux)
-    avgpeakflux_perread = avgpeakflux/expinfo['nread'][0]
+    nread = expinfo['nread'][0]
+    avgpeakflux_perread = avgpeakflux/nread
     # Check skyline flux
     if avgpeakflux_perread<100:  # DLN 08/22/2022, changed from 200->100
         mask |= 2**4
 
-    return avgpeakflux_perread,mask
+    return avgpeakflux_perread,mask,getline(im,skyline,norm=nread),getline(im,fpi1line,norm=nread),getline(im,fpi2line,norm=nread)
 
 
 def check_domeflat(im,expinfo):
@@ -358,12 +403,13 @@ def check_domeflat(im,expinfo):
     medim = np.nanmedian(im[:,900:1100],axis=1)
     remedim = dln.rebin(medim,2048//8,tot=True) # rebin in spatial axis
     avgpeakflux = np.nanmean(remedim)
-    avgpeakflux_perread = avgpeakflux/expinfo['nread'][0]
+    nread = expinfo['nread'][0]
+    avgpeakflux_perread = avgpeakflux/nread
     # Check the flux
     if avgpeakflux_perread<500:
         mask |= 2**4
 
-    return avgpeakflux_perread,mask
+    return avgpeakflux_perread,mask,getline(im,domeline,norm=nread)
 
 
 def check_quartzflat(im,expinfo):
@@ -419,12 +465,13 @@ def check_quartzflat(im,expinfo):
     medim = np.nanmedian(im[:,900:1100],axis=1)
     remedim = dln.rebin(medim,2048//8,tot=True) # rebin in spatial axis
     avgpeakflux = np.nanmean(remedim)
-    avgpeakflux_perread = avgpeakflux/expinfo['nread'][0]
+    nread = expinfo['nread'][0]
+    avgpeakflux_perread = avgpeakflux/nread
     # Check the flux
     if avgpeakflux_perread<500:
         mask |= 2**4
 
-    return avgpeakflux_perread,mask
+    return avgpeakflux_perread,mask,getline(im,quartzline,norm=nread)
 
 
 def check_arclamp(im,expinfo):
@@ -481,12 +528,14 @@ def check_arclamp(im,expinfo):
     #  bright line at X=1452
     arctype = expinfo['arctype'][0]
     if arctype=='UNE':
-        sub = im[:,1452-100:1452+100]
+        line = uneline
+        sub = im[:,line[1]-100:line[1]+100]
         thresh = 40
     # THARNE
     #  bright line at X=1566
     elif arctype=='THAR':
-        sub = im[:,1566-100:1566+100]
+        line = tharline
+        sub = im[:,line[1]-100:line[1]+100]
         thresh = 1000
     else:
         sub = im[:,900:1100]
@@ -495,12 +544,13 @@ def check_arclamp(im,expinfo):
     resmsub = dln.rebin(smsub,(2048//8,200),tot=True) # rebin in spatial axis
     peakflux = np.nanmax(resmsub,axis=1)  # peak flux feature in spectral dim.
     avgpeakflux = np.nanmean(peakflux)
-    avgpeakflux_perread = avgpeakflux/expinfo['nread'][0]
+    nread = expinfo['nread'][0]
+    avgpeakflux_perread = avgpeakflux/nread
     # Check the line flux
     if avgpeakflux_perread<thresh:
         mask |= 2**4
-        
-    return avgpeakflux_perread,mask
+
+    return avgpeakflux_perread,mask,getline(im,line,norm=nread)
 
 
 def check_fpi(im,expinfo):
@@ -558,12 +608,13 @@ def check_fpi(im,expinfo):
     resmsub = dln.rebin(smsub,(2048//8,200),tot=True) # rebin in spatial axis
     peakflux = np.nanmax(resmsub,axis=1)  # peak flux feature in spectral dim.
     avgpeakflux = np.nanmean(peakflux)
-    avgpeakflux_perread = avgpeakflux/expinfo['nread'][0]
+    nread = expinfo['nread'][0]
+    avgpeakflux_perread = avgpeakflux/nread
     # Check the flux
     if avgpeakflux_perread<70:
         mask |= 2**4
 
-    return avgpeakflux_perread,mask
+    return avgpeakflux_perread,mask,getline(im,fpiline,norm=nread)
 
 
 def check_internalflat(im,expinfo):
@@ -666,7 +717,7 @@ def check_skyflat(im,expinfo):
             mask |= 2**3
     # 5 - Wrong flux
     # There's a bright sky line around X=1117
-    sub = im[:,1117-100:1117+100]
+    sub = im[:,skyline[1]-100:skyline[1]+100]
     smsub = medfilt2d(sub,(1,7))  # smooth in spectral axis
     resmsub = dln.rebin(smsub,(2048//8,200),tot=True) # rebin in spatial axis
     peakflux = np.nanmax(resmsub,axis=1)  # peak flux feature in spectral dim.
@@ -718,7 +769,10 @@ def check(nums,verbose=True,logger=None):
     if logger is None:
         logger = dln.basiclogger()
 
-    dt = np.dtype([('num',int),('exptype',(np.str,50)),('avgflux',float),('mask',int),('okay',bool)])
+    dt = np.dtype([('num',int),('field',(np.str,40)),('design',(np.str,40)),('config',(np.str,40)),
+                   ('exptype',(np.str,50)),('dithpix',float),('nread',int),
+                   ('avgflux',float),('relflux',float),('mask',int),('okay',bool),
+                   ('dx',float),('dy',float),('sigx',float),('sigy',float),('fpi1',float),('fpi2',float)])
     out = np.zeros(nexp,dtype=dt)
     out['avgflux'] = np.nan
     out['mask'] = -1
@@ -732,34 +786,69 @@ def check(nums,verbose=True,logger=None):
             logger.info('exposure '+str(num)+' not found')
             continue
         im = getim(num)
+        #from pyvista import tv
+        #t=tv.TV()
+        #t.tv(im)
+        #pdb.set_trace()
         out['num'][i] = num
-        out['exptype'][i] = expinfo['exptype'][0]
+        out['field'][i] = expinfo['fieldid'][0]
+        out['design'][i] = expinfo['designid'][0]
+        out['config'][i] = expinfo['configid'][0]
+        if expinfo['exptype'] == 'ARCLAMP' :
+            out['exptype'][i] = expinfo['exptype'][0]+'-'+expinfo['arctype'][0]
+        else :
+            out['exptype'][i] = expinfo['exptype'][0]
+        out['dithpix'][i] = float(expinfo['dithpix'][0])
+        out['nread'][i] = expinfo['nread'][0]
         avgflux,mask = None,None
         # Exposure types
+        xcoeff = [np.nan,np.nan,np.nan,np.nan]
+        fpi1xcoeff = [np.nan,np.nan,np.nan,np.nan]
+        fpi2xcoeff = [np.nan,np.nan,np.nan,np.nan]
+        ycoeff = [np.nan,np.nan,np.nan,np.nan]
         exptype = expinfo['exptype'][0].lower()
         if exptype=='dark':
             avgflux,mask = check_dark(im,expinfo)
+            relflux=avgflux/darkref
         elif exptype=='object':
-            avgflux,mask = check_object(im,expinfo)
+            avgflux,mask,(xcoeff,ycoeff),(fpi1xcoeff,fpi1ycoeff),(fpi2xcoeff,fpi2ycoeff) = check_object(im,expinfo)
+            relflux=xcoeff[0]
         elif exptype=='domeflat':
-            avgflux,mask = check_domeflat(im,expinfo)
+            avgflux,mask,(xcoeff,ycoeff) = check_domeflat(im,expinfo)
+            xcoeff = [np.nan,np.nan,np.nan,np.nan]
+            relflux=ycoeff[0]
         elif exptype=='quartzflat':
-            avgflux,mask = check_quartzflat(im,expinfo)
+            avgflux,mask,(xcoeff,ycoeff) = check_quartzflat(im,expinfo)
+            xcoeff = [np.nan,np.nan,np.nan,np.nan]
+            relflux=ycoeff[0]
         elif exptype=='arclamp':
-            avgflux,mask = check_arclamp(im,expinfo)
+            avgflux,mask,(xcoeff,ycoeff) = check_arclamp(im,expinfo)
+            relflux=xcoeff[0]
         elif exptype=='fpi':
-            avgflux,mask = check_fpi(im,expinfo)
+            avgflux,mask,(xcoeff,ycoeff) = check_fpi(im,expinfo)
+            relflux=xcoeff[0]
         elif exptype=='internalflat':
             avgflux,mask = check_internalflat(im,expinfo)
+            relflux=avgflux/intflatref
         elif exptype=='skyflat':
-            avgflux,mask = check_skyflat(im,expinfo)
+            avgflux,mask,(xcoeff,ycoeff) = check_skyflat(im,expinfo)
+            relflux=xcoeff[0]
         else:
             avgflux = None
             mask = None
+            relflux = None
             logger.info('exptype: '+str(expinfo['exptype'])+' not known')
+
         if mask is not None:
             out['mask'][i] = mask
             out['avgflux'][i] = avgflux
+            out['relflux'][i] = relflux*100
+            out['dx'][i] = xcoeff[1]
+            out['sigx'][i] = xcoeff[2]
+            out['dy'][i] = ycoeff[1]
+            out['sigy'][i] = ycoeff[2]
+            out['fpi1'][i] = fpi1xcoeff[0]*100
+            out['fpi2'][i] = fpi2xcoeff[0]*100
             if mask == 0:
                 out['okay'][i] = True
         else:

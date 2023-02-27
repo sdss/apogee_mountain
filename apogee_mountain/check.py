@@ -222,28 +222,26 @@ def getim(framenum):
     im = apquick.fowler(bframes,eframes)
     return im
 
-def getline(sub,line,norm=1,plot=False) :
+def getline(sub,line,norm=1,plot=False,verbose=False) :
     """ Do gaussian fits to a line in the center of input regions
     """
-    xc=100
-    yc=824
     xc=line[1]
     yc=line[0]
     y0,x0=np.unravel_index(np.argmax(sub[yc-5:yc+5,xc-20:xc+20]),sub[yc-5:yc+5,xc-20:xc+20].shape)
     x0+=xc-20
     y0+=yc-5
     try : 
-        # marginal fit
-        #xcoeff,ycoeff= gfit.gfit_marginal(sub,x0,y0,3,verbose=False,plot=plot)
         # central fit
-        xcoeff=gfit.gfit1d(sub[y0,:].flatten(), x0,rad=4,sig=1.5,back=0,plot=plot,verbose=False)
-        ycoeff=gfit.gfit1d(sub[:,x0].flatten(), y0,rad=4,sig=1.5,back=0,plot=plot,verbose=False)
+        xcoeff=gfit.gfit1d(sub[y0,:].flatten(), x0,rad=4,sig=1.5,back=0,plot=plot,verbose=verbose)
         xcoeff[0]*=np.sqrt(2*np.pi)*xcoeff[2]/line[2]/norm
-        ycoeff[0]*=np.sqrt(2*np.pi)*ycoeff[2]/line[2]/norm
         xcoeff[1]-=xc
+    except :
+        xcoeff=[np.nan,np.nan,np.nan,np.nan]
+    try :
+        ycoeff=gfit.gfit1d(sub[:,x0].flatten(), y0,rad=3,sig=1.5,back=0,plot=plot,verbose=verbose)
+        ycoeff[0]*=np.sqrt(2*np.pi)*ycoeff[2]/line[2]/norm
         ycoeff[1]-=yc
     except : 
-        xcoeff=[np.nan,np.nan,np.nan,np.nan]
         ycoeff=[np.nan,np.nan,np.nan,np.nan]
 
     return xcoeff, ycoeff
@@ -741,7 +739,7 @@ def check_skyflat(im,expinfo):
     return avgpeakflux_perread,mask
 
 
-def check(nums,verbose=True,logger=None):
+def check(nums,verbose=True,logger=None,display=None):
     """
     Perform quality checks on a list of exposures.
 
@@ -797,6 +795,9 @@ def check(nums,verbose=True,logger=None):
             logger.info('exposure '+str(num)+' not found')
             continue
         im = getim(num)
+        if display is not None :
+            display.tv(im)
+            pdb.set_trace()
         out['num'][i] = num
         out['field'][i] = expinfo['fieldid'][0]
         out['design'][i] = expinfo['designid'][0]

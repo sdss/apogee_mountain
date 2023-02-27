@@ -35,8 +35,8 @@ if observatory == "APO":
     fpiline = [1022,1040,10450/45]
     fpi1line = [528,1027,10450/45]
     fpi2line = [1532,1030,10450/45]
-    domeline = [1022,1190,4100/5*1.3]
-    quartzline = [1022,1190,13000/10*1.3]
+    domeline = [1091,1100,4100/5*1.3]
+    quartzline = [1091,1100,13000/10*1.3]
     intflatref = 765
     darkref = 1.
 else:
@@ -47,8 +47,8 @@ else:
     fpiline = [1019,1046,10450/45]
     fpi1line = [606,1033,10450/45]
     fpi2line = [1483,1036,10450/45]
-    domeline = [1019,1196,4100/5*1.3*0.67]
-    quartzline = [1019,1196,13000/10*1.3*4]
+    domeline = [1088,1106,4100/5*1.3*0.67]
+    quartzline = [1088,1106,13000/10*1.3*4]
     intflatref = 765
     darkref = 1.
 

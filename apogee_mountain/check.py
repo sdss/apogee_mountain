@@ -26,11 +26,10 @@ from apogee_mountain import gfit
 # This checks APOGEE exposures to make sure that they are okay
 
 observatory = os.getenv("OBSERVATORY")
+# [ypos, xpos, flux] for various types of frames
 if observatory == "APO":
     prefix = 'ap'
-    skyline = 1100
     skyline = [1091,1100,130000/45]
-    tharline = 1566
     tharline = [1002,902,52000/12]
     uneline = [1022,1190,6100/40]
     fpiline = [1022,1040,10450/45]
@@ -42,6 +41,16 @@ if observatory == "APO":
     darkref = 1.
 else:
     prefix = 'as'
+    skyline = [1088,1106,130000/45*0.2]
+    tharline = [999,908,52000/12*.55]
+    uneline = [1019,1196,6100/40*.55]
+    fpiline = [1019,1046,10450/45]
+    fpi1line = [606,1033,10450/45]
+    fpi2line = [1483,1036,10450/45]
+    domeline = [1019,1196,4100/5*1.3*0.67]
+    quartzline = [1019,1196,13000/10*1.3*4]
+    intflatref = 765
+    darkref = 1.
 
 # bitmask
 # 0 - 3D does not exist
@@ -530,13 +539,15 @@ def check_arclamp(im,expinfo):
     if arctype=='UNE':
         line = uneline
         sub = im[:,line[1]-100:line[1]+100]
-        thresh = 40
+        if observatory == 'APO' : thresh = 40
+        else : thresh = 40*0.55
     # THARNE
     #  bright line at X=1566
     elif arctype=='THAR':
         line = tharline
         sub = im[:,line[1]-100:line[1]+100]
-        thresh = 1000
+        if observatory == 'APO' : thresh = 1000
+        else : thresh = 1000*0.55
     else:
         sub = im[:,900:1100]
         thresh = 10
@@ -786,10 +797,6 @@ def check(nums,verbose=True,logger=None):
             logger.info('exposure '+str(num)+' not found')
             continue
         im = getim(num)
-        #from pyvista import tv
-        #t=tv.TV()
-        #t.tv(im)
-        #pdb.set_trace()
         out['num'][i] = num
         out['field'][i] = expinfo['fieldid'][0]
         out['design'][i] = expinfo['designid'][0]

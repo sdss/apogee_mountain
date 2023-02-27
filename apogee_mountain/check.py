@@ -35,8 +35,8 @@ if observatory == "APO":
     fpiline = [1022,1040,10450/45]
     fpi1line = [528,1027,10450/45]
     fpi2line = [1532,1030,10450/45]
-    domeline = [1091,1100,4100/5*1.3]
-    quartzline = [1091,1100,13000/10*1.3]
+    domeline = [1091,1100,4100/5*1.3*1.3]
+    quartzline = [1091,1100,13000/10*1.3*1.3]
     intflatref = 765
     darkref = 1.
 else:
@@ -841,7 +841,7 @@ def check(nums,verbose=True,logger=None,display=None):
             outmtp['nread'][i] = expinfo['nread'][0]
             mtpflux = getmtpflux(num)
             for imtp in range(10) :
-              outmtp['mtp{:d}'.format(imtp+1)][i] = mtpflux[imtp]
+              outmtp['mtp{:d}'.format(imtp+1)][i] = mtpflux[imtp]/outmtp['nread'][i]/domeline[2]*100
         elif exptype=='quartzflat':
             avgflux,mask,(xcoeff,ycoeff) = check_quartzflat(im,expinfo)
             xcoeff = [np.nan,np.nan,np.nan,np.nan]
@@ -851,7 +851,7 @@ def check(nums,verbose=True,logger=None,display=None):
             outmtp['nread'][i] = expinfo['nread'][0]
             mtpflux = getmtpflux(num)
             for imtp in range(10) :
-              outmtp['mtp{:d}'.format(imtp+1)][i] = mtpflux[imtp]
+              outmtp['mtp{:d}'.format(imtp+1)][i] = mtpflux[imtp]/outmtp['nread'][i]/quartzline[2]*100
         elif exptype=='arclamp':
             avgflux,mask,(xcoeff,ycoeff) = check_arclamp(im,expinfo)
             relflux=xcoeff[0]

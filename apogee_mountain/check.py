@@ -246,6 +246,13 @@ def getline(sub,line,norm=1,plot=False,verbose=False) :
 
     return xcoeff, ycoeff
 
+def getmtpflux(num) :
+    im1d = fits.open('/data/apogee/quickred/{:d}/apq-{:d}.fits'.format(getmjd(num),int(num)))
+    mtpflux=[]
+    for i in range(10) :
+        mtpflux.append(np.median(im1d[2].data['flux'][300-(i+1)*30:300-i*30]))
+
+    return mtpflux
 
 def check_dark(im,expinfo):
     """
@@ -783,6 +790,10 @@ def check(nums,verbose=True,logger=None,display=None):
                    ('avgflux',float),('relflux',float),('mask',int),('okay',bool),
                    ('dx',float),('dy',float),('sigx',float),('sigy',float),('fpi1',float),('fpi2',float)])
     out = np.zeros(nexp,dtype=dt)
+    dt = np.dtype([('num',int), ('exptype',(np.str,50)),('nread',int), 
+                   ('mtp1',float),('mtp2',float),('mtp3',float),('mtp4',float),('mtp5',float),
+                   ('mtp6',float),('mtp7',float),('mtp8',float),('mtp9',float),('mtp10',float)])
+    outmtp = np.zeros(nexp,dtype=dt)
     out['avgflux'] = np.nan
     out['mask'] = -1
     out['okay'] = False
@@ -825,10 +836,22 @@ def check(nums,verbose=True,logger=None,display=None):
             avgflux,mask,(xcoeff,ycoeff) = check_domeflat(im,expinfo)
             xcoeff = [np.nan,np.nan,np.nan,np.nan]
             relflux=ycoeff[0]
+            outmtp['num'][i] = num
+            outmtp['exptype'][i] = expinfo['exptype'][0]
+            outmtp['nread'][i] = expinfo['nread'][0]
+            mtpflux = getmtpflux(num)
+            for imtp in range(10) :
+              outmtp['mtp{:d}'.format(imtp+1)][i] = mtpflux[imtp]
         elif exptype=='quartzflat':
             avgflux,mask,(xcoeff,ycoeff) = check_quartzflat(im,expinfo)
             xcoeff = [np.nan,np.nan,np.nan,np.nan]
             relflux=ycoeff[0]
+            outmtp['num'][i] = num
+            outmtp['exptype'][i] = expinfo['exptype'][0]
+            outmtp['nread'][i] = expinfo['nread'][0]
+            mtpflux = getmtpflux(num)
+            for imtp in range(10) :
+              outmtp['mtp{:d}'.format(imtp+1)][i] = mtpflux[imtp]
         elif exptype=='arclamp':
             avgflux,mask,(xcoeff,ycoeff) = check_arclamp(im,expinfo)
             relflux=xcoeff[0]
@@ -873,4 +896,4 @@ def check(nums,verbose=True,logger=None,display=None):
             fmt = '%8d  %13s  %7.2e  %5d  %6s  %-'+str(lensbset+2)+'s'
             logger.info(fmt % (out['num'][i],out['exptype'][i],out['avgflux'][i],out['mask'][i],out['okay'][i],sbset))
 
-    return out
+    return out, outmtp

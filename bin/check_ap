@@ -35,7 +35,8 @@ if __name__ == "__main__":
             nums.append(file.split('.')[0].split('-')[2])
     
 
-    info=Table(check.check(nums,verbose=args.verbose),masked=True)
+    out,outmtp = check.check(nums,verbose=args.verbose)
+    info=Table(out,masked=True)
     for col in ['dx','dy','sigx','sigy','fpi1','fpi2'] :
         bd = np.where(~np.isfinite(info[col]))[0]
         info[col][bd] = np.ma.masked
@@ -53,3 +54,10 @@ if __name__ == "__main__":
     info['sigy'].info.format = '%6.2f'
     
     info.pprint_all()
+
+    info=Table(outmtp,masked=True)
+    for i in range(10) :
+        col = 'mtp{:d}'.format(i+1)
+        info[col].info.format = '%.0f'
+    gd = np.where(info['num'] > 0)[0]
+    info[gd].pprint_all()

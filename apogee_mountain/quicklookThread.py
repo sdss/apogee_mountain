@@ -277,8 +277,8 @@ def do_quickred(args,plugfile,rawdir,dither_named):
             if exptype == 'OBJECT':
                 writedb(cat,coefstr,exposure_pk,'quickred',dither_named=dither_named)
 
-            # QA check
-            chkinfo = check.check(framenum)
+            # QA check 
+            chkinfo = check.check(framenum)[0]
             # add this to the apq file header
             hdu = fits.open(outfile)
             hdu[0].header['avgflux'] = (chkinfo['avgflux'][0],'average flux per read')

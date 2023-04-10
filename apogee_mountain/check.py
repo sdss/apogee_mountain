@@ -554,6 +554,7 @@ def check_arclamp(im,expinfo):
         if observatory == 'APO' : thresh = 1000
         else : thresh = 1000*0.55
     else:
+        print(expinfo)
         sub = im[:,900:1100]
         thresh = 10
     smsub = medfilt2d(sub,(1,7))  # smooth in spectral axis
@@ -800,15 +801,12 @@ def check(nums,verbose=True,logger=None,display=None):
     if verbose:
         logger.info('NUM           EXPTYPE      MASK   OKAY')
     for i in range(nexp):
+      try :
         num = nums[i]
         expinfo = getinfo(num)
         if expinfo['nraw'][0]==0:
             logger.info('exposure '+str(num)+' not found')
             continue
-        im = getim(num)
-        if display is not None :
-            display.tv(im)
-            pdb.set_trace()
         out['num'][i] = num
         out['field'][i] = expinfo['fieldid'][0]
         out['design'][i] = expinfo['designid'][0]
@@ -825,6 +823,10 @@ def check(nums,verbose=True,logger=None,display=None):
         fpi1xcoeff = [np.nan,np.nan,np.nan,np.nan]
         fpi2xcoeff = [np.nan,np.nan,np.nan,np.nan]
         ycoeff = [np.nan,np.nan,np.nan,np.nan]
+        im = getim(num)
+        if display is not None :
+            display.tv(im)
+            pdb.set_trace()
         exptype = expinfo['exptype'][0].lower()
         if exptype=='dark':
             avgflux,mask = check_dark(im,expinfo)
@@ -895,5 +897,7 @@ def check(nums,verbose=True,logger=None,display=None):
                 lensbset = 0
             fmt = '%8d  %13s  %7.2e  %5d  %6s  %-'+str(lensbset+2)+'s'
             logger.info(fmt % (out['num'][i],out['exptype'][i],out['avgflux'][i],out['mask'][i],out['okay'][i],sbset))
+      except:
+        print('problem with exposure: ',nums[i])
 
     return out, outmtp

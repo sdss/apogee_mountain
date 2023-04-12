@@ -31,6 +31,7 @@ import warnings
 from astropy.io import fits
 from astropy.table import Table, Column
 from glob import glob
+from scipy.ndimage import median_filter,generic_filter
 #from apogee_drp.utils import yanny, apload
 #from sdss_access.path import path
 from . import config  # get loaded config values 
@@ -57,6 +58,9 @@ else:
     # Fix plugmap_dir for lco
     # plugmap_dir: /home/sdss5/software/sdsscore/main/apo/summary_files/
     config['apogee_mountain']['plugmap_dir'] = config['apogee_mountain']['plugmap_dir'].replace('apo','lco')
+
+def nanmedfilt(x,size,mode='reflect'):
+    return generic_filter(x, np.nanmedian, size=size)
 
 def getmjd(frame) :
     """ Get chracter MJD from frame number """
@@ -534,13 +538,23 @@ def skysub(spec,plugmap):
     # We have sky fibers
     if len(sfibs)>0:
         skyindex = 300-fibermap[sfibs]['fiberId']
+        if len(sfibs)<300:
+            objindex = np.arange(300)
+            objindex = np.delete(objindex,skyindex)
+        else:
+            objindex = []
         # Calculate the median sky spectrum
         skyspec = np.median(spec.flux[skyindex,:],axis=0)
+        # Median smooth to keep the sky lines (observers use these to check dither position)
+        #smskyspec = nanmedfilt(skyspec,200)
         # Subtract from all fibers
         nspec,ncol = spec.flux.shape
         # Make new object
         subspec = SpecFrame(spec.flux,spec.err,spec.head,spec.framenum)
-        for i in range(nspec): subspec.flux[i,:] -= skyspec
+        for i in range(len(objindex)):
+            # Do NOT sky subtract the sky fibers, observers need the lines
+            # fully sky subtract the object fibers
+            subspec.flux[objindex[i],:] -= skyspec
     # No sky fibers
     else:
         subspec = SpecFrame(spec.flux,spec.err,spec.head,spec.framenum)

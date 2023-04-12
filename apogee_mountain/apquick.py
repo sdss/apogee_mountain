@@ -538,23 +538,15 @@ def skysub(spec,plugmap):
     # We have sky fibers
     if len(sfibs)>0:
         skyindex = 300-fibermap[sfibs]['fiberId']
-        if len(sfibs)<300:
-            objindex = np.arange(300)
-            objindex = np.delete(objindex,skyindex)
-        else:
-            objindex = []
         # Calculate the median sky spectrum
         skyspec = np.median(spec.flux[skyindex,:],axis=0)
         # Median smooth to keep the sky lines (observers use these to check dither position)
-        #smskyspec = nanmedfilt(skyspec,200)
+        smskyspec = nanmedfilt(skyspec,200)
         # Subtract from all fibers
         nspec,ncol = spec.flux.shape
         # Make new object
         subspec = SpecFrame(spec.flux,spec.err,spec.head,spec.framenum)
-        for i in range(len(objindex)):
-            # Do NOT sky subtract the sky fibers, observers need the lines
-            # fully sky subtract the object fibers
-            subspec.flux[objindex[i],:] -= skyspec
+        for i in range(nspec): subspec.flux[i,:] -= smskyspec
     # No sky fibers
     else:
         subspec = SpecFrame(spec.flux,spec.err,spec.head,spec.framenum)

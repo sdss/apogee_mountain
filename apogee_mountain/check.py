@@ -152,7 +152,7 @@ def getinfo(num):
         else:
             expinfo['arctype'][0] = 'None'
     # FPI
-    if expinfo['exptype'][0]=='ARCLAMP' and expinfo['arctype'][0]=='None' and head.get('OBSCMNT')=='FPI':
+    if expinfo['exptype'][0]=='ARCLAMP' and expinfo['arctype'][0]=='None' and 'FPI' in head.get('OBSCMNT'):
         expinfo['exptype'][0] = 'FPI'
         
     # Sky flat

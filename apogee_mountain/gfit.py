@@ -53,7 +53,7 @@ def gfit1d(data,x0,rad=10,sig=3,back=None,verbose=False,plot=False) :
         bounds = ((yy.min(),peak-rad,0.3),(yy.max(),peak+rad,rad))
     else :
         p0 = [data[peak],peak,sig,yy.min()]
-        bounds = ((yy.min(),peak-rad,0.3,0),(yy.max()+1.e-3,peak+rad,rad,yy.max()))
+        bounds = ((yy.min(),peak-rad,0.3,yy.min()),(yy.max()+1.e-3,peak+rad,rad,yy.max()))
 
     coeff, var_matrix = curve_fit(gauss, xx, yy, p0=p0,bounds=bounds)
     if verbose: print(coeff)

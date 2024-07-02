@@ -62,11 +62,13 @@ def config(cid,specid=2,parent=True) :
     if isinstance(cid,str):
         conf = yanny(cid)
     else :
-        conf = yanny('{:s}/{:s}/summary_files/{:04d}XX/confSummary-{:d}.par'.format(os.environ['SDSSCORE_DIR'],observatory.lower(),cid//100,cid))
+        conf = yanny('{:s}/{:s}/summary_files/{:0>3d}XXX/{:0>4d}XX/confSummary-{:d}.par'.format(os.environ['SDSSCORE_DIR'],observatory.lower(),cid//1000,cid//100,cid))
+        #conf = yanny('{:s}/{:s}/summary_files/{:04d}XX/confSummary-{:d}.par'.format(os.environ['SDSSCORE_DIR'],observatory.lower(),cid//100,cid))
         try :
             parent = int(conf['parent_configuration'])
             if parent > 0 :
-                conf = yanny('{:s}/{:s}/summary_files/{:04d}XX/confSummary-{:d}.par'.format(os.environ['SDSSCORE_DIR'],observatory.lower(),parent//100,parent))
+                conf = yanny('{:s}/{:s}/summary_files/{:0>3d}XXX/{:0>4d}XX/confSummary-{:d}.par'.format(os.environ['SDSSCORE_DIR'],observatory.lower(),parent//1000,parent//100,parent))
+                #conf = yanny('{:s}/{:s}/summary_files/{:04d}XX/confSummary-{:d}.par'.format(os.environ['SDSSCORE_DIR'],observatory.lower(),parent//100,parent))
         except :  pass
     gd =np.where((conf['FIBERMAP']['spectrographId'] == specid) & (conf['FIBERMAP']['fiberId'] > 0) )[0]
     return conf['FIBERMAP'][gd],conf['focal_scale']

@@ -44,7 +44,8 @@ import subprocess
 #from pydl.pydlutils.yanny import (is_yanny, read_table_yanny,
 #                                  write_table_yanny)
 from pydl.pydlutils import yanny
-
+#from sdss_access.path import Path
+#sdss_path = Path()
 
 # Ignore these warnings, it's a bug
 warnings.filterwarnings("ignore", message="numpy.dtype size changed")
@@ -843,8 +844,10 @@ def runquick(framenum,lastread=None,hfid=11.0,plugfile=None,ncol=51):
     # Try to get fiber mapping ID from the first read header
     configid = head.get('configid')
     if configid is not None and str(configid) != '':
-        configgrp = '{:0>4d}XX'.format(int(configid) // 100)
+        #configgrp = '{:0>4d}XX'.format(int(configid) // 100)
+        configgrp = '{:0>3d}XXX/{:0>4d}XX'.format(int(configid)//1000,int(configid)//100)  # changed 7/2/24, DLN
         plugfile = plugdir+'/'+configgrp+'/confSummary-'+str(configid)+'.par'
+        #plugfile = sdss_path.full('confSummary', obs=observatory.lower(), configid=configid)
         print('Using configid from first read header: '+str(configid))
     else:
         print('No configID in header.')

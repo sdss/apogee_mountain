@@ -106,7 +106,8 @@ def makeEddieFiles(expid=None, overwrite=False, dobundle=False):
 
     # If science frame, read in the configuration file, find APOGEE fibers, and sort by fiberid
     if (configid != -1) and (configid is not None) and (configid != ''):
-        configgrp = '{:0>4d}XX'.format(int(configid) // 100)
+        #configgrp = '{:0>4d}XX'.format(int(configid) // 100)
+        configgrp = '{:0>3d}XXX/{:0>4d}XX'.format(int(configid)//1000,int(configid)//100)  # changed 7/2/24, DLN
         configPath = configBase + configgrp + '/confSummary-' + str(configid) + '.par'
         if os.path.exists(configPath) == False: raise ValueError('Problem: could not find ' + configPath)
         conf = yanny.yanny(configPath, np=True)

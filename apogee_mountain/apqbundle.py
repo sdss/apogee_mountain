@@ -94,7 +94,7 @@ def bundle(framenum,indir=None,outdir=None,compress=False,clobber=True):
     npix = 2048
 
     # ID8
-    frameid = ("%08d" % np.int(framenum))
+    frameid = ("%08d" % int(framenum))
     mjd = getmjd(int(framenum))
 
     # Get apRaw directory
@@ -123,7 +123,7 @@ def bundle(framenum,indir=None,outdir=None,compress=False,clobber=True):
     for i in range(nfiles):
         base = os.path.basename(files[i])
         # apRaw-28190009-059.fits
-        num[i] = np.int(base[15:18])
+        num[i] = np.int64(base[15:18])
     maxind = np.argmax(num)
     print("Nfiles = "+str(nfiles)+" for "+frameid)
 

@@ -11,6 +11,7 @@ import numpy as np
 from astropy.table import Table
 from argparse import ArgumentParser
 from apogee_mountain import check
+
 try:
     import __builtin__ as builtins # Python 2
 except ImportError:
@@ -33,7 +34,7 @@ if __name__ == "__main__":
         nums = []
         for file in files :
             nums.append(file.split('.')[0].split('-')[2])
-    
+
 
     out,outmtp = check.check(nums,verbose=args.verbose)
     info=Table(out,masked=True)
@@ -52,7 +53,7 @@ if __name__ == "__main__":
     info['dy'].info.format = '%7.2f'
     info['sigx'].info.format = '%6.2f'
     info['sigy'].info.format = '%6.2f'
-    
+
     info.pprint_all()
 
     info=Table(outmtp,masked=True)

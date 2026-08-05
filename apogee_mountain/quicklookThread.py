@@ -12,7 +12,7 @@ import traceback
 # import threading
 from astropy.io import fits
 from . import apquick,thumbnail,makeEddieFiles,qlhtml
-from . import config  # import the loaded config
+from . import config,check  # import the loaded config
 
 from sdssdb.peewee.sdss5db.opsdb import Quicklook, Quickred, CameraFrame
 
@@ -276,6 +276,15 @@ def do_quickred(args,plugfile,rawdir,dither_named):
             exptype = head.get('EXPTYPE')
             if exptype == 'OBJECT':
                 writedb(cat,coefstr,exposure_pk,'quickred',dither_named=dither_named)
+
+            # QA check
+            chkinfo = check.check(framenum)
+            # add this to the apq file header
+            hdu = fits.open(outfile)
+            hdu[0].header['avgflux'] = (chkinfo['avgflux'][0],'average flux per read')
+            hdu[0].header['qamask'] = (chkinfo['mask'][0],'QA mask value')
+            hdu[0].header['qaokay'] = (chkinfo['okay'][0],'Is exposure okay?')
+            hdu.writeto(outfile,overwrite=True)
 
             # Make thumbnail
             thumbnail.thumbnail(framenum,ext='png')

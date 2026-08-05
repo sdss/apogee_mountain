@@ -34,17 +34,20 @@ def qlhtml(mjd5,clobber=False) :
           try:
             if clobber or not os.path.exists('/data/apogee/quickred/{:d}/apq-{:d}_flux.png'.format(mjd5,im)) :
                 flux(im,hard=True)
-            try : ra=q[0].header['BOREOFFX']
-            except : ra=0.
-            try : dec=q[0].header['BOREOFFY']
-            except : dec=0.
-            try : rot=q[0].header['ROTPOS']
-            except : rot=0.
-            if not isinstance(ra, float) : ra=0.
-            if not isinstance(dec, float) : dec=0.
-            if not isinstance(rot, float) : rot=0.
-            fp.write('<TR><TD>{:d}<TD>{:f}<br>{:f}<br>{:f}<TD><A HREF=apq-{:d}_flux.png> <IMG SRC=apq-{:d}_flux.png WIDTH=800></A></TD>\n'.format(
-                                  im,ra,dec,rot,im,im))
+
+            header = q[0].header
+            ra_off = header.get('OFFRA', None)  or header.get('BOREOFFX', None)
+            dec_off = header.get('OFFDEC', None)  or header.get('BOREOFFX', None)
+            rot_off = header.get('OFFPA', None) or header.get('ROTPOS', None)
+            cid=int(header.get('CONFIGID'))
+            scale = float(config(cid)[1])
+
+            if not isinstance(ra_off, float) : ra_off=0.
+            if not isinstance(dec_off, float) : dec_off=0.
+            if not isinstance(rot_off, float) : rot_off=0.
+
+            fp.write('<TR><TD>{:d}<TD>{:.3f}<br>{:.3f}<br>{:.1f}<br>{:.4f}<TD><A HREF=apq-{:d}_flux.png> <IMG SRC=apq-{:d}_flux.png WIDTH=800></A></TD>\n'.format(
+                                  im,ra_off,dec_off,rot_off,scale,im,im))
             fp.write('<TD><A HREF={:s}Raw-{:d}_thumb.png> <IMG SRC={:s}Raw-{:d}_thumb.png WIDTH=500></A></TD>\n'.format(prefix,im,prefix,im))
           except: print('error',file)
 
@@ -66,7 +69,7 @@ def config(cid,specid=2,parent=True) :
                 conf = yanny('{:s}/{:s}/summary_files/{:04d}XX/confSummary-{:d}.par'.format(os.environ['SDSSCORE_DIR'],observatory.lower(),parent//100,parent))
         except :  pass
     gd =np.where((conf['FIBERMAP']['spectrographId'] == specid) & (conf['FIBERMAP']['fiberId'] > 0) )[0]
-    return conf['FIBERMAP'][gd]
+    return conf['FIBERMAP'][gd],conf['focal_scale']
 
 def flux(im,inst='APOGEE',thresh=100,cid=None,hard=False) :
     """ Plots of median flux vs various
@@ -93,7 +96,7 @@ def flux(im,inst='APOGEE',thresh=100,cid=None,hard=False) :
             fiberid = 300-np.arange(300)
             flux = np.median(im.data,axis=1)
         # get the configuration, allowing for a parent configuration
-        c = config(int(cid),specid=2)
+        c = config(int(cid),specid=2)[0]
         # match the fiberids
         i1, i2 = match.match(fiberid,c['fiberId'])
         mag = c['h_mag']
@@ -103,7 +106,7 @@ def flux(im,inst='APOGEE',thresh=100,cid=None,hard=False) :
         print(im.header.get('CONFID'))
         cid = im.header.get('CONFID')
         des = im.header.get('DESIGNID')
-        c = config(cid,specid=1)
+        c = config(cid,specid=1)[0]
         i1, i2 = match.match(1+np.arange(500),c['fiberId'])
         mag = c['mag'][:,1]
         flux = np.median(im.data,axis=1)
@@ -194,4 +197,3 @@ def map(ims,keys,cid=None,thresh=100) :
     pdb.set_trace()
     plt.close()
         
-

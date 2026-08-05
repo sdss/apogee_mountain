@@ -1,0 +1,63 @@
+#!/usr/bin/env python
+#
+# Run apogee check
+
+from __future__ import print_function
+
+import glob
+import os
+import pdb
+import numpy as np
+from astropy.table import Table
+from argparse import ArgumentParser
+from apogee_mountain import check
+try:
+    import __builtin__ as builtins # Python 2
+except ImportError:
+    import builtins # Python 3
+
+# Main command-line program
+if __name__ == "__main__":
+    parser = ArgumentParser(description='Get APOGEE frame summary information from a night')
+    parser.add_argument('mjd', type=str, default='', help='MJD to process')
+    parser.add_argument('--expnos', type=int, nargs='+', help='Specific expnos to process')
+    parser.add_argument('--verbose', action="store_true", help='Pass verbose to check')
+
+    args = parser.parse_args()
+
+    # Run check
+    if args.expnos != None :
+        nums = args.expnos
+    else :
+        files = np.sort(glob.glob('/data/apogee/archive/{:s}/*-b-*.apz'.format(args.mjd)))
+        nums = []
+        for file in files :
+            nums.append(file.split('.')[0].split('-')[2])
+    
+
+    out,outmtp = check.check(nums,verbose=args.verbose)
+    info=Table(out,masked=True)
+    for col in ['dx','dy','sigx','sigy','fpi1','fpi2'] :
+        bd = np.where(~np.isfinite(info[col]))[0]
+        info[col][bd] = np.ma.masked
+
+    info['avgflux'].info.format = '%.1f'
+    info.remove_column('avgflux')
+    info.remove_column('mask')
+    info['relflux'].info.format = '%.0f'
+    info['fpi1'].info.format = '%.0f'
+    info['fpi2'].info.format = '%.0f'
+    info['dithpix'].info.format = '%.1f'
+    info['dx'].info.format = '%7.2f'
+    info['dy'].info.format = '%7.2f'
+    info['sigx'].info.format = '%6.2f'
+    info['sigy'].info.format = '%6.2f'
+    
+    info.pprint_all()
+
+    info=Table(outmtp,masked=True)
+    for i in range(10) :
+        col = 'mtp{:d}'.format(i+1)
+        info[col].info.format = '%.0f'
+    gd = np.where(info['num'] > 0)[0]
+    info[gd].pprint_all()

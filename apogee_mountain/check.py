@@ -153,9 +153,9 @@ def getinfo(num):
         else:
             expinfo['arctype'] = 'None'
     # FPI
-    if expinfo['exptype']=='ARCLAMP' and expinfo['arctype']=='None' and head.get('OBSCMNT')=='FPI':
+    if expinfo['exptype']=='ARCLAMP' and expinfo['arctype']=='None' and 'FPI' in head.get('OBSCMNT'):
         expinfo['exptype'] = 'FPI'
-    print(expinfo)
+
     # Sky flat
     if expinfo['exptype']=='OBJECT' and expinfo['nread']>10 and expinfo['nread']<13 and head.get('OBSCMNT').lower().replace(' ','')[0:3]==b'sky':
         expinfo['exptype'] = 'SKYFLAT'
@@ -345,7 +345,7 @@ def check_object(im,expinfo):
         return mask
     # 2 - Wrong gang state
     # gang state not working for LCO FPS commissioning
-    if expinfo['gangstate'] != b'' and observatory != b'LCO':
+    if expinfo['gangstate'] != '' and observatory != 'LCO':
         if expinfo['gangstate']=='Podium':
             mask |= 2**2
     # 3 - Wrong shutter state
@@ -791,7 +791,7 @@ def check(nums,verbose=True,logger=None,display=None):
                    ('avgflux',float),('relflux',float),('mask',int),('okay',bool),
                    ('dx',float),('dy',float),('sigx',float),('sigy',float),('fpi1',float),('fpi2',float)])
     out = np.zeros(nexp,dtype=dt)
-    dt = np.dtype([('num',int), ('exptype',(np.dtype('a50'))),('nread',int), 
+    dt = np.dtype([('num',int), ('exptype',(np.dtype('a50'))),('nread',int),
                    ('mtp1',float),('mtp2',float),('mtp3',float),('mtp4',float),('mtp5',float),
                    ('mtp6',float),('mtp7',float),('mtp8',float),('mtp9',float),('mtp10',float)])
     outmtp = np.zeros(nexp,dtype=dt)
@@ -827,6 +827,7 @@ def check(nums,verbose=True,logger=None,display=None):
         fpi2xcoeff = [np.nan,np.nan,np.nan,np.nan]
         ycoeff = [np.nan,np.nan,np.nan,np.nan]
         exptype = expinfo['exptype'].lower()
+        arctype = expinfo.get('arctype', 'None')
         if exptype=='dark':
             avgflux,mask = check_dark(im,expinfo)
             relflux=avgflux/darkref
@@ -853,7 +854,7 @@ def check(nums,verbose=True,logger=None,display=None):
             mtpflux = getmtpflux(num)
             for imtp in range(10) :
               outmtp['mtp{:d}'.format(imtp+1)][i] = mtpflux[imtp]/outmtp['nread'][i]/quartzline[2]*100
-        elif exptype=='arclamp':
+        elif exptype=='arclamp' and arctype != 'None':
             avgflux,mask,(xcoeff,ycoeff) = check_arclamp(im,expinfo)
             relflux=xcoeff[0]
         elif exptype=='fpi':

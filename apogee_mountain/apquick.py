@@ -835,8 +835,9 @@ def runquick(framenum,lastread=None,hfid=11.0,plugfile=None,ncol=51):
     # Try to get fiber mapping ID from the first read header
     configid = head.get('configid')
     if configid is not None and str(configid) != '':
+        configsgrp = '{:0>3d}XXX/'.format(int(configid) // 1000)
         configgrp = '{:0>4d}XX'.format(int(configid) // 100)
-        plugfile = plugdir+'/'+configgrp+'/confSummary-'+str(configid)+'.par'
+        plugfile = plugdir+'/'+configsgrp+configgrp+'/confSummary-'+str(configid)+'.par'
         print('Using configid from first read header: '+str(configid))
     else:
         print('No configID in header.')
@@ -965,7 +966,7 @@ def writeresults(outfile, frame, sframe, cat, coefstr, compress=False):
     hdu.header.add_history("Catalog of S/N values and other fiber information")
     hdulist.append(hdu)
     # HDU3: Spectra
-    dtype = np.dtype([('flux',(np.float6432,sframe.flux.shape)),('err',(np.float6432,sframe.err.shape))])
+    dtype = np.dtype([('flux',(np.float32,sframe.flux.shape)),('err',(np.float32,sframe.err.shape))])
     spec = np.zeros(1,dtype=dtype)
     spec['flux'] = sframe.flux
     spec['err'] = sframe.err
@@ -975,7 +976,7 @@ def writeresults(outfile, frame, sframe, cat, coefstr, compress=False):
     hdu.header.add_history("Extracted spectra and errors (ADU)")
     hdulist.append(hdu)
     # HDU4: Image
-    dtype = np.dtype([('im',(np.float6432,frame.im.shape)),('err',(np.float6432,frame.err.shape))])
+    dtype = np.dtype([('im',(np.float32,frame.im.shape)),('err',(np.float32,frame.err.shape))])
     image = np.zeros(1,dtype=dtype)
     image['im'] = frame.im
     image['err'] = frame.err

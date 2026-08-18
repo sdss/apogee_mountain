@@ -18,84 +18,9 @@ from sdssdb.peewee.sdss5db.opsdb import Quicklook, Quickred, CameraFrame
 
 observatory = os.getenv('OBSERVATORY')
 if observatory=='APO':
-    #database = PostgresqlDatabase('sdss5db', user='sdss', host='10.25.1.130')
     prefix = 'ap'
 else:
-    #database = PostgresqlDatabase('sdss5db', user='sdss', host='10.8.68.27')
     prefix = 'as'
-
-# database = PostgresqlDatabase('sdss5db', user='sdss', host='sdss5-db')
-# #database = PostgresqlDatabase('sdss5db', user='sdss', host='10.25.1.130')
-# database.connect()
-
-# class Quicklook(Model):
-
-#     pk = AutoField()
-#     exposure_pk = IntegerField()
-#     snr_standard = FloatField()
-#     logsnr_hmag_coef = ArrayField(field_class=FloatField)
-#     readnum = IntegerField()
-#     exptype = TextField()
-#     hmag_standard = FloatField()
-#     snr_standard_scale = FloatField()
-#     snr_predict = FloatField()
-#     logsnr_hmag_coef_all = ArrayField(field_class=FloatField)
-#     zeropt = FloatField()
-
-#     class Meta:
-#         database = database
-#         # schema = 'opsdb'
-#         observatory = os.getenv("OBSERVATORY")
-#         if observatory == "APO":
-#             schema = 'opsdb_apo'
-#         else:
-#             schema = 'opsdb_lco'
-#         table_name = 'quicklook'
-
-
-# class Quickred(Model):
-
-#     pk = AutoField()
-#     exposure_pk = IntegerField()
-#     snr_standard = FloatField()
-#     logsnr_hmag_coef = ArrayField(field_class=FloatField)
-#     dither_pixpos = FloatField()
-#     dither_named = TextField()
-#     snr_source = TextField()
-#     hmag_standard = FloatField()
-#     snr_standard_scale = FloatField()
-#     #snr_predict = FloatField()
-#     logsnr_hmag_coef_all = ArrayField(field_class=FloatField)
-#     zeropt = FloatField()
-    
-#     class Meta:
-#         database = database
-#         # schema = 'opsdb'
-#         observatory = os.getenv("OBSERVATORY")
-#         if observatory == "APO":
-#             schema = 'opsdb_apo'
-#         else:
-#             schema = 'opsdb_lco'
-#         table_name = 'quickred'
-
-# class CameraFrame(Model):
-
-#     pk = AutoField()
-#     exposure_pk = IntegerField()
-#     camera_pk = IntegerField()
-#     ql_sn2 = FloatField()
-#     sn2 = FloatField()
-#     comment = TextField()
-    
-#     class Meta:
-#         database = database
-#         # schema = 'opsdb'
-#         observatory = os.getenv("OBSERVATORY")
-#         if observatory == "APO":
-#             schema = 'opsdb_apo'
-#         else:
-#             schema = 'opsdb_lco'
-#         table_name = 'camera_frame'
 
 
 def getmjd(frame):
@@ -127,28 +52,33 @@ def writedb(cat,coefstr,exposure_pk,tablename,dither_named='?'):
     elif tablename == 'quickred':
         try:
             # pk | exposure_pk | snr_standard | logsnr_hmag_coef | dither_pixpos | snr_source | hmag_standard | snr_standard_scale | logsnr_hmag_coef_all | zeropt
-            Quickred.create(snr_standard=coefstr['snr_fid'][0],
-                            logsnr_hmag_coef=coefstr['logsnr_hmag_coef'][0],
-                            exposure_pk=exposure_pk,
-                            readnum=coefstr['read'][0],
-                            exptype=coefstr['exptype'][0],
-                            dither_pixpos=coefstr['ditherpos'][0],
-                            dither_named=dither_named,
-                            snr_source='quicklook',
-                            hmag_standard=coefstr['hmag_fid'][0],
-                            snr_standard_scale=coefstr['snr_fid_scale'][0],
-                            logsnr_hmag_coef_all=coefstr['logsnr_hmag_coef_all'][0],
-                            zeropt=coefstr['zeronorm'][0])
+            qr, created = Quickred.get_or_create(exposure_pk=exposure_pk)
+            qr.snr_standard = coefstr['snr_fid'][0]
+            qr.logsnr_hmag_coef = coefstr['logsnr_hmag_coef'][0]
+            qr.dither_pixpos = coefstr['ditherpos'][0]
+            qr.dither_named = dither_named
+            qr.snr_source = 'quicklook'
+            qr.hmag_standard = coefstr['hmag_fid'][0]
+            qr.snr_standard_scale = coefstr['snr_fid_scale'][0]
+            qr.logsnr_hmag_coef_all = coefstr['logsnr_hmag_coef_all'][0]
+            qr.zeropt = coefstr['zeronorm'][0]
+
+            if not created:
+                print(f'Updating quickred entry for exposure_pk={exposure_pk} w/ snr {coefstr["snr_fid_scale"][0]}')
+            qr.save()
 
             # Write S/N to camera_frame as well
             # pk | exposure_pk | camera_pk | ql_sn2 | sn2 | comment
             # camera_pk=3 is for APOGEE
             # sn2 is (S/N)**2
-            CameraFrame.create(exposure_pk=exposure_pk,
-                               camera_pk=3,
-                               ql_sn2=coefstr['snr_fid_scale'][0]**2,
-                               sn2=coefstr['snr_fid_scale'][0]**2,
-                               comment='apquick')
+            cf, created = CameraFrame.get_or_create(exposure_pk=exposure_pk, camera_pk=3)
+            # cf.camera_pk = 3
+            cf.ql_sn2 = coefstr['snr_fid_scale'][0]**2
+            cf.sn2 = coefstr['snr_fid_scale'][0]**2
+            cf.comment = 'apquick'
+            if not created:
+                print(f'Updating camera_frame entry for exposure_pk={exposure_pk} w/ snr {coefstr["snr_fid_scale"][0]}')
+            cf.save()
 
         except:
             print('write quickred exception')
@@ -241,7 +171,7 @@ def do_quicklook(args,plugfile):
         return None
 
 
-def do_quickred(args,plugfile,rawdir,dither_named):
+def do_quickred(args,plugfile,rawdir,dither_named, skip_webpage=False):
     """ Run APOGEE quicklook on completed exposure"""
     # run apquick.py
 
@@ -278,7 +208,7 @@ def do_quickred(args,plugfile,rawdir,dither_named):
                 writedb(cat,coefstr,exposure_pk,'quickred',dither_named=dither_named)
 
             # QA check
-            chkinfo = check.check(framenum)
+            chkinfo, outmtp = check.check(framenum)
             # add this to the apq file header
             hdu = fits.open(outfile)
             hdu[0].header['avgflux'] = (chkinfo['avgflux'][0],'average flux per read')
@@ -330,7 +260,8 @@ def do_quickred(args,plugfile,rawdir,dither_named):
 
             # Make quickred plots/html page
             try:
-                qlhtml.qlhtml(mjd)
+                if not skip_webpage:
+                    qlhtml.qlhtml(mjd)
             except:
                 print('qlhtml exception')
                 traceback.print_exc()

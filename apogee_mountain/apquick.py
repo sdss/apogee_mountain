@@ -30,6 +30,7 @@ import warnings
 from astropy.io import fits
 from astropy.table import Table, Column
 from glob import glob
+from scipy.ndimage import generic_filter
 #from apogee_drp.utils import yanny, apload
 #from sdss_access.path import path
 from . import config  # get loaded config values 
@@ -57,6 +58,9 @@ else:
     # Fix plugmap_dir for lco
     # plugmap_dir: /home/sdss5/software/sdsscore/main/apo/summary_files/
     config['apogee_mountain']['plugmap_dir'] = config['apogee_mountain']['plugmap_dir'].replace('apo','lco')
+
+def nanmedfilt(x,size,mode='reflect'):
+    return generic_filter(x, np.nanmedian, size=size, mode=mode)
 
 def getmjd(frame) :
     """ Get chracter MJD from frame number """
@@ -494,7 +498,11 @@ def boxextract(frame,tracestr,fibers=None,xlo=0,xhi=None):
 
 # Calculate mean sky spectrum
 def skysub(spec,plugmap):
-    """This subtracts the median sky spectrum from all of the fiber spectra.
+    """This subtracts the continuum of the median sky spectrum from all of the fiber spectra.
+
+    The median sky spectrum is median-filtered (200 pixels) so only the sky
+    continuum is removed; the sky lines are kept because observers use them
+    to check the dither position.
     
     Parameters
     ----------
@@ -536,11 +544,13 @@ def skysub(spec,plugmap):
         skyindex = 300-fibermap[sfibs]['fiberId']
         # Calculate the median sky spectrum
         skyspec = np.median(spec.flux[skyindex,:],axis=0)
+        # Median smooth to keep the sky lines (observers use these to check dither position)
+        smskyspec = nanmedfilt(skyspec,200)
         # Subtract from all fibers
         nspec,ncol = spec.flux.shape
-        # Make new object
-        subspec = SpecFrame(spec.flux,spec.err,spec.head,spec.framenum)
-        for i in range(nspec): subspec.flux[i,:] -= skyspec
+        # Make new object (copy so the input spectra are not modified)
+        subspec = SpecFrame(spec.flux.copy(),spec.err.copy(),spec.head,spec.framenum)
+        for i in range(nspec): subspec.flux[i,:] -= smskyspec
     # No sky fibers
     else:
         subspec = SpecFrame(spec.flux,spec.err,spec.head,spec.framenum)

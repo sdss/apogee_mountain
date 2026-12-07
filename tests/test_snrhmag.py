@@ -156,3 +156,33 @@ def test_snrhmag_real_apq_and_fits_roundtrip(tmp_path):
     assert back['logsnr_hmag_coef_phys'].shape == (1, 3)
     assert back['snrhmag_status'][0] == 'OK'
     assert 4 < back['hmag_min'][0] < back['hmag_max'][0] < 20
+
+
+def test_skysub_removes_continuum_keeps_lines():
+    nfib, ncol = 300, 2048
+    x = np.arange(ncol)
+    skycont = 50 + 0.01*x                       # smooth sky continuum
+    lines = np.zeros(ncol)
+    lines[::150] = 400.                          # narrow sky lines
+    star = np.zeros((nfib, 1)) + 100.
+    flux = star + skycont + lines
+    err = np.ones((nfib, ncol))
+    fibermap = np.zeros(nfib, dtype=[('fiberId', int), ('spectrographId', int), ('category', 'U20')])
+    fibermap['fiberId'] = np.arange(1, nfib+1)
+    fibermap['spectrographId'] = 2
+    fibermap['category'] = 'science'
+    skyfib = np.arange(10, nfib, 10)
+    fibermap['category'][skyfib] = 'sky_apogee'
+    flux[300-fibermap['fiberId'][skyfib], :] -= 100.   # sky fibers have no star
+    spec = apquick.SpecFrame(flux, err, None, '00000000')
+    orig = spec.flux.copy()
+    sub = apquick.skysub(spec, {'FIBERMAP': fibermap})
+    # input not modified
+    assert np.array_equal(spec.flux, orig)
+    # continuum removed: star fibers back to ~100 between lines, sky fibers ~0
+    between = (x % 150) > 5
+    sci = 300-fibermap['fiberId'][fibermap['category'] == 'science']
+    assert np.median(sub.flux[sci][:, between]) == pytest.approx(100., abs=1.)
+    assert np.median(sub.flux[300-fibermap['fiberId'][skyfib]][:, between]) == pytest.approx(0., abs=1.)
+    # lines kept
+    assert np.median(sub.flux[sci][:, ::150]) == pytest.approx(500., abs=5.)

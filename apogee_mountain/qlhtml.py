@@ -37,7 +37,7 @@ def qlhtml(mjd5,clobber=False) :
 
                 header = q[0].header
                 ra_off = header.get('OFFRA', None)  or header.get('BOREOFFX', None)
-                dec_off = header.get('OFFDEC', None)  or header.get('BOREOFFX', None)
+                dec_off = header.get('OFFDEC', None)  or header.get('BOREOFFY', None)
                 rot_off = header.get('OFFPA', None) or header.get('ROTPOS', None)
                 cid=int(header.get('CONFIGID'))
                 scale = float(config(cid)[1])

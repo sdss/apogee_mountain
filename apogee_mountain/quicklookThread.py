@@ -9,6 +9,7 @@ __version__ = '20210608'  # yyyymmdd
 
 import os
 import traceback
+import numpy as np
 # import threading
 from astropy.io import fits
 from . import apquick,thumbnail,makeEddieFiles,qlhtml
@@ -29,6 +30,30 @@ def getmjd(frame):
     return int(num)+55562
 
 
+def physdbvalues(coefstr,model):
+    """ Values from the physical S/N vs. H fit (and the config H range) for the
+        database columns that the installed sdssdb model actually has.  Older
+        sdssdb versions (without these columns) get an empty dictionary, so
+        the rest of the write is unaffected."""
+    def tofloat(x):
+        return None if x is None or not np.isfinite(x) else float(x)
+    cols = coefstr.colnames
+    if 'snr_fid_phys' not in cols:
+        return {}
+    params = np.atleast_1d(coefstr['snrhmag_params'][0])
+    coef = np.atleast_1d(coefstr['logsnr_hmag_coef_phys'][0])
+    vals = {'snr_standard_phys': tofloat(coefstr['snr_fid_phys'][0]),
+            'snr_predict_phys': tofloat(coefstr['snr_predict_phys'][0]),
+            'logsnr_hmag_coef_phys': None if not np.all(np.isfinite(coef)) else [float(c) for c in coef],
+            'snrhmag_logs0': tofloat(params[0]) if len(params)>0 else None,
+            'snrhmag_ht': tofloat(params[1]) if len(params)>1 else None,
+            'snrhmag_status': str(coefstr['snrhmag_status'][0]),
+            'hmag_min': tofloat(coefstr['hmag_min'][0]) if 'hmag_min' in cols else None,
+            'hmag_max': tofloat(coefstr['hmag_max'][0]) if 'hmag_max' in cols else None}
+    fields = model._meta.fields
+    return {k:v for k,v in vals.items() if k in fields}
+
+
 def writedb(cat,coefstr,exposure_pk,tablename,dither_named='?'):
     """ Write quicklook information to the database."""
 
@@ -44,7 +69,8 @@ def writedb(cat,coefstr,exposure_pk,tablename,dither_named='?'):
                              snr_standard_scale=coefstr['snr_fid_scale'][0],
                              snr_predict=coefstr['snr_predict'][0],
                              logsnr_hmag_coef_all=coefstr['logsnr_hmag_coef_all'][0],
-                             zeropt=coefstr['zeronorm'][0])
+                             zeropt=coefstr['zeronorm'][0],
+                             **physdbvalues(coefstr,Quicklook))
         except:
             print('write quicklook exception')
             traceback.print_exc()
@@ -62,6 +88,8 @@ def writedb(cat,coefstr,exposure_pk,tablename,dither_named='?'):
             qr.snr_standard_scale = coefstr['snr_fid_scale'][0]
             qr.logsnr_hmag_coef_all = coefstr['logsnr_hmag_coef_all'][0]
             qr.zeropt = coefstr['zeronorm'][0]
+            for k,v in physdbvalues(coefstr,Quickred).items():
+                setattr(qr,k,v)
 
             if not created:
                 print(f'Updating quickred entry for exposure_pk={exposure_pk} w/ snr {coefstr["snr_fid_scale"][0]}')

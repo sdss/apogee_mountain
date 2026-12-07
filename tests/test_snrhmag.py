@@ -124,6 +124,9 @@ def test_snrhmag_backward_compatible_synthetic():
     assert coefstr['snrhmag_status'][0] == 'OK'
     assert coefstr['snr_fid_phys'][0] == pytest.approx(10**logsnr_model(11.0, 1.6, 13.2), rel=0.05)
     assert coefstr['snr_predict_phys'][0] == pytest.approx(coefstr['snr_fid_phys'][0]*np.sqrt(47/30))
+    # H range of the config's (non-sky) targets
+    assert coefstr['hmag_min'][0] == pytest.approx(H.min())
+    assert coefstr['hmag_max'][0] == pytest.approx(H.max())
 
 
 def test_snrhmag_no_stars():
@@ -131,6 +134,7 @@ def test_snrhmag_no_stars():
     coefstr = apquick.snrhmag(cat, 30, 47, hfid=11.0)
     assert coefstr['snrhmag_status'][0] == 'DEFAULT'
     assert np.isnan(coefstr['snr_fid_phys'][0])
+    assert np.isnan(coefstr['hmag_min'][0]) and np.isnan(coefstr['hmag_max'][0])
 
 
 def test_snrhmag_real_apq_and_fits_roundtrip(tmp_path):
@@ -151,3 +155,4 @@ def test_snrhmag_real_apq_and_fits_roundtrip(tmp_path):
     assert back['logsnr_hmag_coef'].shape == (1, 2)
     assert back['logsnr_hmag_coef_phys'].shape == (1, 3)
     assert back['snrhmag_status'][0] == 'OK'
+    assert 4 < back['hmag_min'][0] < back['hmag_max'][0] < 20

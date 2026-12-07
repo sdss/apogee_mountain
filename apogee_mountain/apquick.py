@@ -656,6 +656,8 @@ def snrhmag(cat,nreads,nframes,hfid=11.0):
             snr_fid_phys : The S/N at the fiducial Hmag from the physical model
                            (NaN when snrhmag_status is DEFAULT).
             snr_predict_phys : The predicted end-of-exposure S/N from snr_fid_phys.
+            hmag_min, hmag_max : H magnitude range of the non-sky targets in the config
+                                 (4<H<20; NaN if there are none).
 
     Example
     -------
@@ -684,6 +686,13 @@ def snrhmag(cat,nreads,nframes,hfid=11.0):
         snr_fid = 10**np.polyval(coefall,hfid)
     else:
         snr_fid = np.mean(cat['snr'])
+
+    # H magnitude range of the targets in this config
+    gdh, = np.where( (cat['objtype'] != 'SKY') & (cat['hmag'] > 4) & (cat['hmag'] < 20) )
+    if len(gdh)>0:
+        hmag_min,hmag_max = np.min(cat['hmag'][gdh]),np.max(cat['hmag'][gdh])
+    else:
+        hmag_min,hmag_max = np.nan,np.nan
 
     # Physical S/N = F/sqrt(F+B) fit, robust to the faint-end falloff
     if len(gdall)>0:
@@ -724,7 +733,8 @@ def snrhmag(cat,nreads,nframes,hfid=11.0):
                       ('snr_fid_scale',float),('logsnr_hmag_coef_all',(np.float64,2)),('logsnr_hmag_coef',(np.float64,2)),
                       ('snr_predict',np.float64),('zero',float),('zeronorm',float),
                       ('logsnr_hmag_coef_phys',(np.float64,3)),('snrhmag_params',(np.float64,2)),
-                      ('snrhmag_status',np.str_,8),('snr_fid_phys',np.float64),('snr_predict_phys',np.float64)])
+                      ('snrhmag_status',np.str_,8),('snr_fid_phys',np.float64),('snr_predict_phys',np.float64),
+                      ('hmag_min',np.float64),('hmag_max',np.float64)])
     coefstr = np.zeros(1,dtype=dtype)
     coefstr['hmag_fid'] = hfid
     coefstr['snr_fid'] = snr_fid
@@ -739,6 +749,8 @@ def snrhmag(cat,nreads,nframes,hfid=11.0):
     coefstr['snrhmag_status'] = physstatus
     coefstr['snr_fid_phys'] = snr_fid_phys
     coefstr['snr_predict_phys'] = snr_predict_phys
+    coefstr['hmag_min'] = hmag_min
+    coefstr['hmag_max'] = hmag_max
     coefstr = Table(coefstr)
 
     return coefstr
@@ -930,6 +942,8 @@ def runquick(framenum,lastread=None,hfid=11.0,plugfile=None,ncol=51):
         coefstr['snrhmag_status'] = 'NONE'
         coefstr['snr_fid_phys'] = np.nan
         coefstr['snr_predict_phys'] = np.nan
+        coefstr['hmag_min'] = np.nan
+        coefstr['hmag_max'] = np.nan
         print('Mean S/N = %5.2f' % coefstr['snr_fid'])
 
     return frame, subspec, cat, coefstr

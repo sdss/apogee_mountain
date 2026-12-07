@@ -43,7 +43,7 @@ def redoOne(mjd5, expno):
     print(f"Running quickred for expno={expno}, mjd5={mjd5}, exp_pk={exp_pk}, namedDitherPos={namedDitherPos}")
 
     args = ('UTRDONE', dummy, frameid, mjd5, exp_pk)
-    do_quickred(args, summary_file, rawdir, namedDitherPos, skip_webpage=True)
+    do_quickred(args, summary_file, rawdir, namedDitherPos, skip_webpage=False)
 
 
 def redoNight(mjd5):

@@ -31,25 +31,25 @@ def qlhtml(mjd5,clobber=False) :
         print(im)
         q=fits.open('/data/apogee/quickred/{:d}/apq-{:d}.fits'.format(mjd5,im))
         if q[0].header['EXPTYPE'] == 'OBJECT' :
-          try:
-            if clobber or not os.path.exists('/data/apogee/quickred/{:d}/apq-{:d}_flux.png'.format(mjd5,im)) :
-                flux(im,hard=True)
+            try:
+                if clobber or not os.path.exists('/data/apogee/quickred/{:d}/apq-{:d}_flux.png'.format(mjd5,im)) :
+                    flux(im,hard=True)
 
-            header = q[0].header
-            ra_off = header.get('OFFRA', None)  or header.get('BOREOFFX', None)
-            dec_off = header.get('OFFDEC', None)  or header.get('BOREOFFX', None)
-            rot_off = header.get('OFFPA', None) or header.get('ROTPOS', None)
-            cid=int(header.get('CONFIGID'))
-            scale = float(config(cid)[1])
+                header = q[0].header
+                ra_off = header.get('OFFRA', None)  or header.get('BOREOFFX', None)
+                dec_off = header.get('OFFDEC', None)  or header.get('BOREOFFX', None)
+                rot_off = header.get('OFFPA', None) or header.get('ROTPOS', None)
+                cid=int(header.get('CONFIGID'))
+                scale = float(config(cid)[1])
 
-            if not isinstance(ra_off, float) : ra_off=0.
-            if not isinstance(dec_off, float) : dec_off=0.
-            if not isinstance(rot_off, float) : rot_off=0.
+                if not isinstance(ra_off, float) : ra_off=0.
+                if not isinstance(dec_off, float) : dec_off=0.
+                if not isinstance(rot_off, float) : rot_off=0.
 
-            fp.write('<TR><TD>{:d}<TD>{:.3f}<br>{:.3f}<br>{:.1f}<br>{:.4f}<TD><A HREF=apq-{:d}_flux.png> <IMG SRC=apq-{:d}_flux.png WIDTH=800></A></TD>\n'.format(
-                                  im,ra_off,dec_off,rot_off,scale,im,im))
-            fp.write('<TD><A HREF={:s}Raw-{:d}_thumb.png> <IMG SRC={:s}Raw-{:d}_thumb.png WIDTH=500></A></TD>\n'.format(prefix,im,prefix,im))
-          except: print('error',file)
+                fp.write('<TR><TD>{:d}<TD>{:.3f}<br>{:.3f}<br>{:.1f}<br>{:.4f}<TD><A HREF=apq-{:d}_flux.png> <IMG SRC=apq-{:d}_flux.png WIDTH=800></A></TD>\n'.format(
+                                    im,ra_off,dec_off,rot_off,scale,im,im))
+                fp.write('<TD><A HREF={:s}Raw-{:d}_thumb.png> <IMG SRC={:s}Raw-{:d}_thumb.png WIDTH=500></A></TD>\n'.format(prefix,im,prefix,im))
+            except: print('QL HTML error', file)
 
     fp.write('</TABLE></BODY></HTML>\n')
     fp.close()
@@ -62,7 +62,11 @@ def config(cid,specid=2,parent=True) :
     if isinstance(cid,str):
         conf = yanny(cid)
     else :
-        conf = yanny('{:s}/{:s}/summary_files/{:04d}XX/confSummary-{:d}.par'.format(os.environ['SDSSCORE_DIR'],observatory.lower(),cid//100,cid))
+        configBase = os.environ['SDSSCORE_DIR']+'/'+observatory.lower()+'/summary_files/'
+        configgrp = '{:0>4d}XX'.format(int(cid) // 100)
+        configsgrp = '{:0>3d}XXX/'.format(int(cid) // 1000)
+        configPath = configBase + configsgrp + configgrp + '/confSummary-' + str(cid) + '.par'
+        conf = yanny(configPath)
         try :
             parent = int(conf['parent_configuration'])
             if parent > 0 :

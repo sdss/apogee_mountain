@@ -15,7 +15,8 @@ Here are the main steps:
 3) Boxcar extract all fibers but only for ~50 columns at the center
      of the image.
 4) Fit a line to log(S/N) vs. Hmag and use it to find the S/N at the
-     fiducial H magnitude.
+     fiducial H magnitude.  Also fit the physical S/N = F/sqrt(F+B) model
+     (snrhmag_model.py), which handles the faint-star falloff.
 5) Write out the results to a single multi-extension FITS file.
 
 """
@@ -34,6 +35,7 @@ from glob import glob
 from . import config  # get loaded config values 
 from . import __version__
 from . import bitmask as bmask
+from . import snrhmag_model
 #from . import yanny
 import subprocess
 
@@ -647,6 +649,13 @@ def snrhmag(cat,nreads,nframes,hfid=11.0):
             logsnr_hmag_coef : The linear coefficients of the fit of log(S/N) vs. Hmag
             snr_fid : The S/N at the fiducial Hmag using the linear fit.
             snr_predict : The predicted S/N at the fiducial Hmag at the end of the expsure.
+            logsnr_hmag_coef_phys : Quadratic [a,b,c] (np.polyval order) approximating the
+                                    physical model log(S/N) vs. Hmag, valid for H=10-15.5.
+            snrhmag_params : Physical model parameters [logS0, Ht] (see snrhmag_model.py).
+            snrhmag_status : Physical fit status: OK, FIXED_HT or DEFAULT.
+            snr_fid_phys : The S/N at the fiducial Hmag from the physical model
+                           (NaN when snrhmag_status is DEFAULT).
+            snr_predict_phys : The predicted end-of-exposure S/N from snr_fid_phys.
 
     Example
     -------
@@ -676,6 +685,17 @@ def snrhmag(cat,nreads,nframes,hfid=11.0):
     else:
         snr_fid = np.mean(cat['snr'])
 
+    # Physical S/N = F/sqrt(F+B) fit, robust to the faint-end falloff
+    if len(gdall)>0:
+        coefphys,physpars,physstatus = snrhmag_model.physical_snrhmag_model(cat[gdall]['hmag'],cat[gdall]['snr'],
+                                                                            return_status=True)
+    else:
+        coefphys,physpars,physstatus = snrhmag_model.physical_snrhmag_model([],[],return_status=True)
+    if physstatus != 'DEFAULT':
+        snr_fid_phys = 10**snrhmag_model.logsnr_model(hfid,*physpars)
+    else:
+        snr_fid_phys = np.nan
+
     # This is the full pipeline exposure-level S/N (altsn)
     #   copied from apogeereduce/qa/plotmag.pro
     #   alternative S/N as computed from median of all stars with H<12.2, scaled
@@ -689,6 +709,7 @@ def snrhmag(cat,nreads,nframes,hfid=11.0):
     # Predicted S/N at end of exposure
     #  (S/N)^2 should scale with time
     snr_predict = np.sqrt( snr_fid**2*np.float64(nframes)/np.float64(nreads) )
+    snr_predict_phys = np.sqrt( snr_fid_phys**2*np.float64(nframes)/np.float64(nreads) )
 
     # Calculate zeropoints from known H band mags.
     # Use a static zeropoint to calculate sky brightness.
@@ -701,7 +722,9 @@ def snrhmag(cat,nreads,nframes,hfid=11.0):
 
     dtype = np.dtype([('framenum',int),('read',int),('hmag_fid',np.float64),('snr_fid',np.float64),
                       ('snr_fid_scale',float),('logsnr_hmag_coef_all',(np.float64,2)),('logsnr_hmag_coef',(np.float64,2)),
-                      ('snr_predict',np.float64),('zero',float),('zeronorm',float)])
+                      ('snr_predict',np.float64),('zero',float),('zeronorm',float),
+                      ('logsnr_hmag_coef_phys',(np.float64,3)),('snrhmag_params',(np.float64,2)),
+                      ('snrhmag_status',np.str_,8),('snr_fid_phys',np.float64),('snr_predict_phys',np.float64)])
     coefstr = np.zeros(1,dtype=dtype)
     coefstr['hmag_fid'] = hfid
     coefstr['snr_fid'] = snr_fid
@@ -711,6 +734,11 @@ def snrhmag(cat,nreads,nframes,hfid=11.0):
     coefstr['snr_predict'] = snr_predict
     coefstr['zero'] = zero
     coefstr['zeronorm'] = zeronorm
+    coefstr['logsnr_hmag_coef_phys'] = coefphys
+    coefstr['snrhmag_params'] = physpars
+    coefstr['snrhmag_status'] = physstatus
+    coefstr['snr_fid_phys'] = snr_fid_phys
+    coefstr['snr_predict_phys'] = snr_predict_phys
     coefstr = Table(coefstr)
 
     return coefstr
@@ -886,6 +914,8 @@ def runquick(framenum,lastread=None,hfid=11.0,plugfile=None,ncol=51):
         # Print out the S/N values
         print('S/N (H=%5.2f) = %5.2f (%3d reads)' % (hfid,coefstr['snr_fid'],nreads))
         print('S/N (H=%5.2f) = %5.2f (prediction for %3d reads)' % (hfid,coefstr['snr_predict'],nframes))
+        print('S/N (H=%5.2f) = %5.2f (physical model, status=%s, Ht=%5.2f)' %
+              (hfid,coefstr['snr_fid_phys'][0],coefstr['snrhmag_status'][0],coefstr['snrhmag_params'][0][1]))
     else:
         # set values to nan that don't make sense for non-object exposures
         coefstr['hmag_fid'] = np.nan
@@ -895,6 +925,11 @@ def runquick(framenum,lastread=None,hfid=11.0,plugfile=None,ncol=51):
         coefstr['logsnr_hmag_coef'] = np.nan
         coefstr['zero'] = np.nan
         coefstr['zeronorm'] = np.nan
+        coefstr['logsnr_hmag_coef_phys'] = np.nan
+        coefstr['snrhmag_params'] = np.nan
+        coefstr['snrhmag_status'] = 'NONE'
+        coefstr['snr_fid_phys'] = np.nan
+        coefstr['snr_predict_phys'] = np.nan
         print('Mean S/N = %5.2f' % coefstr['snr_fid'])
 
     return frame, subspec, cat, coefstr

@@ -15,12 +15,11 @@ Here are the main steps:
 3) Boxcar extract all fibers but only for ~50 columns at the center
      of the image.
 4) Fit a line to log(S/N) vs. Hmag and use it to find the S/N at the
-     fiducial H magnitude.
+     fiducial H magnitude.  Also fit the physical S/N = F/sqrt(F+B) model
+     (snrhmag_model.py), which handles the faint-star falloff.
 5) Write out the results to a single multi-extension FITS file.
 
 """
-
-from __future__ import print_function
 
 __authors__ = 'David Nidever <dnidever@montana.edu>'
 #__version__ = '20180922'  # yyyymmdd                                                                                                                           
@@ -31,12 +30,13 @@ import warnings
 from astropy.io import fits
 from astropy.table import Table, Column
 from glob import glob
-from scipy.ndimage import median_filter,generic_filter
+from scipy.ndimage import generic_filter
 #from apogee_drp.utils import yanny, apload
 #from sdss_access.path import path
 from . import config  # get loaded config values 
 from . import __version__
 from . import bitmask as bmask
+from . import snrhmag_model
 #from . import yanny
 import subprocess
 
@@ -61,7 +61,7 @@ else:
     config['apogee_mountain']['plugmap_dir'] = config['apogee_mountain']['plugmap_dir'].replace('apo','lco')
 
 def nanmedfilt(x,size,mode='reflect'):
-    return generic_filter(x, np.nanmedian, size=size)
+    return generic_filter(x, np.nanmedian, size=size, mode=mode)
 
 def getmjd(frame) :
     """ Get chracter MJD from frame number """
@@ -210,7 +210,7 @@ def loadframes(rawdir,framenum,nfowler=2,chip=2,lastread=None):
     for i in range(nfiles):
         base = os.path.basename(files[i])
         # apRaw-28190009-059.fits
-        readnum[i] = np.int(base[15:18])
+        readnum[i] = np.int64(base[15:18])
     # If readnum input then only use reads up to that number
     if lastread is not None:
         gdf, = np.where(readnum <= int(lastread))
@@ -233,7 +233,7 @@ def loadframes(rawdir,framenum,nfowler=2,chip=2,lastread=None):
     if nfiles<3:
         raise Exception("Not enough reads ("+str(nfiles)+")")
     if nfiles<(2*nfowler+1):
-        nfowler_use = np.int(np.floor((nfiles-1)/2.))
+        nfowler_use = np.int64(np.floor((nfiles-1)/2.))
         print("Not enough reads ("+str(nfiles)+") for Nfowler="+str(nfowler)+".  Using "+str(nfowler_use)+" instead")
     #if nfiles<nfowler:
     #    raise Exception("Not enough reads ("+str(nfiles)+") for Nfowler="+str(nfowler))
@@ -301,7 +301,7 @@ def fowler(bframes,eframes):
     else:
         im_beg = np.array(bframes[0].im.copy(),dtype=float)*0
         for i in range(nbeg): im_beg += np.array(bframes[i].im.copy(),dtype=float)
-        im_beg /= np.float(nbeg)
+        im_beg /= np.float64(nbeg)
     # End sample
     nend = len(eframes)
     if (nend==1):
@@ -309,7 +309,7 @@ def fowler(bframes,eframes):
     else:
         im_end = np.array(eframes[0].im.copy(),dtype=float)*0
         for i in range(nend): im_end += np.array(eframes[i].im.copy(),dtype=float)
-        im_end /= np.float(nend)
+        im_end /= np.float64(nend)
     # The middle read will be used twice for 3 reads
     # Subtract beginning from end
     im = im_end - im_beg
@@ -361,7 +361,7 @@ def noisemodel(im,nreads,noise,gain):
     """
 
     # need nread, ngdreads, noise, gain
-    ngdreads = np.float(nreads-1)
+    ngdreads = np.float64(nreads-1)
 
     ## READ NOISE
     #if n_elements(rdnoiseim) gt 0 then begin
@@ -376,7 +376,7 @@ def noisemodel(im,nreads,noise,gain):
     impos = im.copy()
     bad = (impos < 0)
     impos[bad] = 0
-    sample_noise = np.sqrt( 12*(ngdreads-1)/(np.float(nreads)*(ngdreads+1))*noise**2 + 6.*(ngdreads**2+1)/(5*ngdreads*(ngdreads+1))*impos*gain )
+    sample_noise = np.sqrt( 12*(ngdreads-1)/(np.float64(nreads)*(ngdreads+1))*noise**2 + 6.*(ngdreads**2+1)/(5*ngdreads*(ngdreads+1))*impos*gain )
     sample_noise /= gain  # convert to ADU
 
     # Start the variance array
@@ -469,7 +469,7 @@ def boxextract(frame,tracestr,fibers=None,xlo=0,xhi=None):
     err = frame.err.copy().T
     nx,ny = flux.shape
     # Loop through the Fibers
-    ncol = np.int(xhi-xlo+1)
+    ncol = np.int64(xhi-xlo+1)
     x = np.arange(xlo,xhi+1)
     nfibers = len(fibers)
     oflux = np.zeros((nfibers,ncol))
@@ -478,14 +478,14 @@ def boxextract(frame,tracestr,fibers=None,xlo=0,xhi=None):
         fwhm = tracestr['FWHM'][fibers[i]]
         coef = tracestr['COEF'][fibers[i]]
         ymid = np.polyval(coef[::-1],x)   # reverse order
-        ylo = np.int(np.min(np.floor(ymid-fwhm)))
+        ylo = np.int64(np.min(np.floor(ymid-fwhm)))
         if ylo<0: ylo=0
-        yhi = np.int(np.max(np.ceil(ymid+fwhm)))
+        yhi = np.int64(np.max(np.ceil(ymid+fwhm)))
         if yhi>(ny-1): yhi=ny-1
         num = yhi-ylo+1
 
         # Make a MASK based on the trace and FWHM
-        yy = np.zeros(ncol,int).reshape(-1,1) + np.arange(ylo,yhi+1).reshape(1,-1)
+        yy = np.zeros(ncol,np.int64).reshape(-1,1) + np.arange(ylo,yhi+1).reshape(1,-1)
         ymid2d = np.resize(np.repeat(ymid,num),(ncol,num))
         mask = np.array((yy >= np.floor(ymid2d-fwhm)) & (yy <= np.ceil(ymid2d+fwhm)),dtype=int)
         # Flux
@@ -499,7 +499,11 @@ def boxextract(frame,tracestr,fibers=None,xlo=0,xhi=None):
 
 # Calculate mean sky spectrum
 def skysub(spec,plugmap):
-    """This subtracts the median sky spectrum from all of the fiber spectra.
+    """This subtracts the continuum of the median sky spectrum from all of the fiber spectra.
+
+    The median sky spectrum is median-filtered (200 pixels) so only the sky
+    continuum is removed; the sky lines are kept because observers use them
+    to check the dither position.
     
     Parameters
     ----------
@@ -545,8 +549,8 @@ def skysub(spec,plugmap):
         smskyspec = nanmedfilt(skyspec,200)
         # Subtract from all fibers
         nspec,ncol = spec.flux.shape
-        # Make new object
-        subspec = SpecFrame(spec.flux,spec.err,spec.head,spec.framenum)
+        # Make new object (copy so the input spectra are not modified)
+        subspec = SpecFrame(spec.flux.copy(),spec.err.copy(),spec.head,spec.framenum)
         for i in range(nspec): subspec.flux[i,:] -= smskyspec
     # No sky fibers
     else:
@@ -583,9 +587,9 @@ def snrcat(spec,plugmap):
     """
 
     nfibers,npix = spec.flux.shape
-    dtype = np.dtype([('apogee_id',np.str,30),('catalogid',np.int),('ra',np.float64),('dec',np.float64),('hmag',np.float),
-                      ('objtype',np.str,30),('fiberid',np.int),('fiberindex',np.int),('flux',np.float),('err',np.float),
-                      ('snr',np.float)])
+    dtype = np.dtype([('apogee_id',np.str_,30),('catalogid',np.int64),('ra',np.float64),('dec',np.float64),('hmag',np.float64),
+                      ('objtype',np.str_,30),('fiberid',np.int64),('fiberindex',np.int64),('flux',np.float64),('err',np.float64),
+                      ('snr',np.float64)])
     cat = np.zeros(nfibers,dtype=dtype)
 
     # Load the spectral data
@@ -656,6 +660,15 @@ def snrhmag(cat,nreads,nframes,hfid=11.0):
             logsnr_hmag_coef : The linear coefficients of the fit of log(S/N) vs. Hmag
             snr_fid : The S/N at the fiducial Hmag using the linear fit.
             snr_predict : The predicted S/N at the fiducial Hmag at the end of the expsure.
+            logsnr_hmag_coef_phys : Quadratic [a,b,c] (np.polyval order) approximating the
+                                    physical model log(S/N) vs. Hmag, valid for H=10-15.5.
+            snrhmag_params : Physical model parameters [logS0, Ht] (see snrhmag_model.py).
+            snrhmag_status : Physical fit status: OK, FIXED_HT or DEFAULT.
+            snr_fid_phys : The S/N at the fiducial Hmag from the physical model
+                           (NaN when snrhmag_status is DEFAULT).
+            snr_predict_phys : The predicted end-of-exposure S/N from snr_fid_phys.
+            hmag_min, hmag_max : H magnitude range of the non-sky targets in the config
+                                 (4<H<20; NaN if there are none).
 
     Example
     -------
@@ -685,6 +698,24 @@ def snrhmag(cat,nreads,nframes,hfid=11.0):
     else:
         snr_fid = np.mean(cat['snr'])
 
+    # H magnitude range of the targets in this config
+    gdh, = np.where( (cat['objtype'] != 'SKY') & (cat['hmag'] > 4) & (cat['hmag'] < 20) )
+    if len(gdh)>0:
+        hmag_min,hmag_max = np.min(cat['hmag'][gdh]),np.max(cat['hmag'][gdh])
+    else:
+        hmag_min,hmag_max = np.nan,np.nan
+
+    # Physical S/N = F/sqrt(F+B) fit, robust to the faint-end falloff
+    if len(gdall)>0:
+        coefphys,physpars,physstatus = snrhmag_model.physical_snrhmag_model(cat[gdall]['hmag'],cat[gdall]['snr'],
+                                                                            return_status=True)
+    else:
+        coefphys,physpars,physstatus = snrhmag_model.physical_snrhmag_model([],[],return_status=True)
+    if physstatus != 'DEFAULT':
+        snr_fid_phys = 10**snrhmag_model.logsnr_model(hfid,*physpars)
+    else:
+        snr_fid_phys = np.nan
+
     # This is the full pipeline exposure-level S/N (altsn)
     #   copied from apogeereduce/qa/plotmag.pro
     #   alternative S/N as computed from median of all stars with H<12.2, scaled
@@ -697,7 +728,8 @@ def snrhmag(cat,nreads,nframes,hfid=11.0):
 
     # Predicted S/N at end of exposure
     #  (S/N)^2 should scale with time
-    snr_predict = np.sqrt( snr_fid**2*np.float(nframes)/np.float(nreads) )
+    snr_predict = np.sqrt( snr_fid**2*np.float64(nframes)/np.float64(nreads) )
+    snr_predict_phys = np.sqrt( snr_fid_phys**2*np.float64(nframes)/np.float64(nreads) )
 
     # Calculate zeropoints from known H band mags.
     # Use a static zeropoint to calculate sky brightness.
@@ -708,9 +740,12 @@ def snrhmag(cat,nreads,nframes,hfid=11.0):
     zerorms = mad(cat['hmag'][fiberobj] + (2.5 * np.log10(cat['flux'][fiberobj])))
     zeronorm = zero - (2.5 * np.log10(nreads))
 
-    dtype = np.dtype([('framenum',int),('read',int),('hmag_fid',np.float),('snr_fid',np.float),
-                      ('snr_fid_scale',float),('logsnr_hmag_coef_all',(np.float,2)),('logsnr_hmag_coef',(np.float,2)),
-                      ('snr_predict',np.float),('zero',float),('zeronorm',float)])
+    dtype = np.dtype([('framenum',int),('read',int),('hmag_fid',np.float64),('snr_fid',np.float64),
+                      ('snr_fid_scale',float),('logsnr_hmag_coef_all',(np.float64,2)),('logsnr_hmag_coef',(np.float64,2)),
+                      ('snr_predict',np.float64),('zero',float),('zeronorm',float),
+                      ('logsnr_hmag_coef_phys',(np.float64,3)),('snrhmag_params',(np.float64,2)),
+                      ('snrhmag_status',np.str_,8),('snr_fid_phys',np.float64),('snr_predict_phys',np.float64),
+                      ('hmag_min',np.float64),('hmag_max',np.float64)])
     coefstr = np.zeros(1,dtype=dtype)
     coefstr['hmag_fid'] = hfid
     coefstr['snr_fid'] = snr_fid
@@ -720,6 +755,13 @@ def snrhmag(cat,nreads,nframes,hfid=11.0):
     coefstr['snr_predict'] = snr_predict
     coefstr['zero'] = zero
     coefstr['zeronorm'] = zeronorm
+    coefstr['logsnr_hmag_coef_phys'] = coefphys
+    coefstr['snrhmag_params'] = physpars
+    coefstr['snrhmag_status'] = physstatus
+    coefstr['snr_fid_phys'] = snr_fid_phys
+    coefstr['snr_predict_phys'] = snr_predict_phys
+    coefstr['hmag_min'] = hmag_min
+    coefstr['hmag_max'] = hmag_max
     coefstr = Table(coefstr)
 
     return coefstr
@@ -797,7 +839,7 @@ def runquick(framenum,lastread=None,hfid=11.0,plugfile=None,ncol=51):
         print('Cannot run quicklook')
         return None,None,None,None
     head = eframes[0].head.copy()   # header of first read
-    nframes = np.int(head['NFRAMES'])
+    nframes = np.int64(head['NFRAMES'])
     exptype = head.get('EXPTYPE')
     if exptype is None: exptype=''
     # Do Fowler/CDS collapse
@@ -844,10 +886,9 @@ def runquick(framenum,lastread=None,hfid=11.0,plugfile=None,ncol=51):
     # Try to get fiber mapping ID from the first read header
     configid = head.get('configid')
     if configid is not None and str(configid) != '':
-        #configgrp = '{:0>4d}XX'.format(int(configid) // 100)
-        configgrp = '{:0>3d}XXX/{:0>4d}XX'.format(int(configid)//1000,int(configid)//100)  # changed 7/2/24, DLN
-        plugfile = plugdir+'/'+configgrp+'/confSummary-'+str(configid)+'.par'
-        #plugfile = sdss_path.full('confSummary', obs=observatory.lower(), configid=configid)
+        configsgrp = '{:0>3d}XXX/'.format(int(configid) // 1000)
+        configgrp = '{:0>4d}XX'.format(int(configid) // 100)
+        plugfile = plugdir+'/'+configsgrp+configgrp+'/confSummary-'+str(configid)+'.par'
         print('Using configid from first read header: '+str(configid))
     else:
         print('No configID in header.')
@@ -896,6 +937,8 @@ def runquick(framenum,lastread=None,hfid=11.0,plugfile=None,ncol=51):
         # Print out the S/N values
         print('S/N (H=%5.2f) = %5.2f (%3d reads)' % (hfid,coefstr['snr_fid'],nreads))
         print('S/N (H=%5.2f) = %5.2f (prediction for %3d reads)' % (hfid,coefstr['snr_predict'],nframes))
+        print('S/N (H=%5.2f) = %5.2f (physical model, status=%s, Ht=%5.2f)' %
+              (hfid,coefstr['snr_fid_phys'][0],coefstr['snrhmag_status'][0],coefstr['snrhmag_params'][0][1]))
     else:
         # set values to nan that don't make sense for non-object exposures
         coefstr['hmag_fid'] = np.nan
@@ -905,6 +948,13 @@ def runquick(framenum,lastread=None,hfid=11.0,plugfile=None,ncol=51):
         coefstr['logsnr_hmag_coef'] = np.nan
         coefstr['zero'] = np.nan
         coefstr['zeronorm'] = np.nan
+        coefstr['logsnr_hmag_coef_phys'] = np.nan
+        coefstr['snrhmag_params'] = np.nan
+        coefstr['snrhmag_status'] = 'NONE'
+        coefstr['snr_fid_phys'] = np.nan
+        coefstr['snr_predict_phys'] = np.nan
+        coefstr['hmag_min'] = np.nan
+        coefstr['hmag_max'] = np.nan
         print('Mean S/N = %5.2f' % coefstr['snr_fid'])
 
     return frame, subspec, cat, coefstr

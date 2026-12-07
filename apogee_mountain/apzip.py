@@ -2,8 +2,6 @@
 
 """APZIP.PY - APOGEE raw datacube compression software"""
 
-from __future__ import print_function
-
 __authors__ = 'David Nidever <dnidever@montana.edu>'
 #__version__ = '20180922'  # yyyymmdd
 
@@ -21,7 +19,7 @@ import traceback
 import tempfile
 import shutil
 
-from pydl.pydlutils import yanny
+# from pydl.pydlutils import yanny
 
 
 def apzip(files,delete=True,verbose=True):
@@ -318,9 +316,10 @@ def apzip(files,delete=True,verbose=True):
         # -C suppresses checksum update
         #out = subprocess.run(['fpack','-C',outfile_precmp],shell=False,capture_output=True)  # python 2
         out = subprocess.check_output(['fpack','-C',outfile_precmp],shell=False)  # python 2
+        out = out.decode()
         if out.strip() != '':
             print('fpack error')
-            print(out.stdout.strip().decode())
+            print(out)
             if os.path.exists(outfile_precmp): os.remove(outfile_precmp)
             return
     except:

@@ -117,65 +117,66 @@ def getinfo(num):
     nfiles = len(files)
     files.sort()
 
-    dtype = np.dtype([('num',int),('nread',int),('nraw',int),('file',str,200),
-                      ('exptype',np.str,20),('arctype',np.str,20),
-                      ('plateid',np.str,20),('configid',np.str,50),('designid',np.str,50),
-                      ('fieldid',np.str,50),('exptime',float),('dateobs',np.str,50),
-                      ('gangstate',np.str,20),('shutter',np.str,20),('calshutter',np.str,20),
-                      ('mjd',int),('observatory',(np.str,10)),('dithpix',float)])
-    expinfo = np.zeros(1,dtype=dtype)
-    expinfo['num'][0] = num
+    # dtype = np.dtype([('num',int),('nread',int),('nraw',int),('file',np.dtype('a200')),
+    #                   ('exptype',np.dtype('a20')),('arctype',np.dtype('a20')),
+    #                   ('plateid',np.dtype('a20')),('configid',np.dtype('a50')),('designid',np.dtype('a50')),
+    #                   ('fieldid',np.dtype('a50')),('exptime',float),('dateobs',np.dtype('a50')),
+    #                   ('gangstate',np.dtype('a20')),('shutter',np.dtype('a20')),('calshutter',np.dtype('a20')),
+    #                   ('mjd',int),('observatory',(np.dtype('a10'))),('dithpix',float)])
+    # expinfo = np.zeros(1,dtype=dtype)
+    expinfo = dict()
+    expinfo['num'] = [num]
     if nfiles==0:
         return expinfo
     head = fits.getheader(files[0])
     base,ext = os.path.splitext(os.path.basename(files[0]))
-    expinfo['nread'][0] = head.get('nframes')
-    expinfo['nraw'][0] = len(files)
-    expinfo['file'][0] = files[0]
-    expinfo['exptype'][0] = head.get('exptype')
-    expinfo['plateid'][0] = head.get('plateid')
-    expinfo['configid'][0] = head.get('configid')
-    expinfo['designid'][0] = head.get('designid')
-    expinfo['fieldid'][0] = head.get('fieldid')
-    expinfo['dithpix'][0] = head.get('dithpix')
-    expinfo['exptime'][0] = head.get('exptime')
-    expinfo['dateobs'][0] = head.get('date-obs')
+    expinfo['nread'] = head.get('nframes')
+    expinfo['nraw'] = len(files)
+    expinfo['file'] = files[0]
+    expinfo['exptype'] = head.get('exptype')
+    expinfo['plateid'] = head.get('plateid')
+    expinfo['configid'] = head.get('configid')
+    expinfo['designid'] = head.get('designid')
+    expinfo['fieldid'] = head.get('fieldid')
+    expinfo['dithpix'] = head.get('dithpix')
+    expinfo['exptime'] = head.get('exptime')
+    expinfo['dateobs'] = head.get('date-obs')
     mjd = int(getmjd(num))
     expinfo['mjd'] = mjd
     expinfo['observatory'] = observatory
     # Arc types
-    if expinfo['exptype'][0]=='ARCLAMP':
+    if expinfo['exptype']=='ARCLAMP':
         if head.get('lampune')==1:
-            expinfo['arctype'][0] = 'UNE'
+            expinfo['arctype'] = 'UNE'
         elif head.get('lampthar')==1:
-            expinfo['arctype'][0] = 'THAR'
+            expinfo['arctype'] = 'THAR'
         else:
-            expinfo['arctype'][0] = 'None'
+            expinfo['arctype'] = 'None'
     # FPI
-    if expinfo['exptype'][0]=='ARCLAMP' and expinfo['arctype'][0]=='None' and 'FPI' in head.get('OBSCMNT'):
-        expinfo['exptype'][0] = 'FPI'
-        
+    if expinfo['exptype']=='ARCLAMP' and expinfo['arctype']=='None' and 'FPI' in head.get('OBSCMNT'):
+        expinfo['exptype'] = 'FPI'
+
     # Sky flat
-    if expinfo['exptype'][0]=='OBJECT' and expinfo['nread'][0]>10 and expinfo['nread'][0]<13 and head.get('OBSCMNT').lower().replace(' ','')[0:3]=='sky':
-        expinfo['exptype'][0] = 'SKYFLAT'
+    if expinfo['exptype']=='OBJECT' and expinfo['nread']>10 and expinfo['nread']<13 and head.get('OBSCMNT').lower().replace(' ','')[0:3]==b'sky':
+        expinfo['exptype'] = 'SKYFLAT'
 
     # Dither position
-    expinfo['dithpix'][0] = head.get('dithpix')
+    expinfo['dithpix'] = head.get('dithpix')
     # Gang state
     #  gangstat wasn't working properly until MJD=59592
     if mjd>=59592:
-        expinfo['gangstate'][0] = head.get('gangstat')
+        expinfo['gangstate'] = head.get('gangstat')
     # APOGEE Shutter state
     #  shutter wasn't working perly until MJD=59592
     if mjd>=59592:
-        expinfo['shutter'][0] = head.get('shutter')
+        expinfo['shutter'] = head.get('shutter')
     # CalBox shutter status
     lampshtr = head.get('lampshtr')
     if lampshtr is not None:
         if lampshtr:
-            expinfo['calshutter'][0] = 'Open'
+            expinfo['calshutter'] = b'Open'
         else:
-            expinfo['calshutter'][0] = 'Closed'
+            expinfo['calshutter'] = b'Closed'
 
     return expinfo
 
@@ -215,7 +216,7 @@ def getim(framenum):
         print('Cannot run quicklook')
         return None
     head = eframes[-1].head.copy()   # header of last read
-    nframes = np.int(head['NFRAMES'])
+    nframes = np.int64(head['NFRAMES'])
     exptype = head.get('EXPTYPE')
     if exptype is None: exptype=''
     # Do Fowler/CDS collapse
@@ -286,7 +287,7 @@ def check_dark(im,expinfo):
     #------------------
 
     # 1 - Less than 3 reads
-    if expinfo['nread'][0]<3 or expinfo['nread'][0] is None:
+    if expinfo['nread']<3 or expinfo['nread'] is None:
         mask |= 2**1
         return mask
     # 2 - Wrong gang state
@@ -294,12 +295,12 @@ def check_dark(im,expinfo):
     # 3 - Wrong shutter state
     if expinfo['shutter'] is not None:
         # shutter must be closed for dark
-        if expinfo['shutter'][0]=='Open':
+        if expinfo['shutter']==b'Open':
             mask |= 2**3
     # 4 - Wrong flux
     med = np.median(im[:,900:1100])
     avgpeakflux = med
-    avgpeakflux_perread = avgpeakflux/expinfo['nread'][0]
+    avgpeakflux_perread = avgpeakflux/expinfo['nread']
     # Check the flux
     if avgpeakflux_perread>100:
         mask |= 2**4
@@ -339,18 +340,18 @@ def check_object(im,expinfo):
     #------------------
 
     # 1 - Less than 3 reads
-    if expinfo['nread'][0]<3 or expinfo['nread'][0] is None:
+    if expinfo['nread']<3 or expinfo['nread'] is None:
         mask |= 2**1
         return mask
     # 2 - Wrong gang state
     # gang state not working for LCO FPS commissioning
-    if expinfo['gangstate'][0] != '' and observatory != 'LCO':
-        if expinfo['gangstate'][0]=='Podium':
+    if expinfo['gangstate'] != '' and observatory != 'LCO':
+        if expinfo['gangstate']=='Podium':
             mask |= 2**2
     # 3 - Wrong shutter state
     if expinfo['shutter'] != '':
         # shutter must be open for object exposures
-        if expinfo['shutter'][0]=='Closed':
+        if expinfo['shutter']=='Closed':
             mask |= 2**3
     # 4 - Wrong flux
     # There's a bright sky line around X=1117
@@ -359,7 +360,7 @@ def check_object(im,expinfo):
     resmsub = dln.rebin(smsub,(2048//8,200),tot=True) # rebin in spatial axis
     peakflux = np.nanmax(resmsub,axis=1)  # peak flux feature in spectral dim.
     avgpeakflux = np.nanmean(peakflux)
-    nread = expinfo['nread'][0]
+    nread = expinfo['nread']
     avgpeakflux_perread = avgpeakflux/nread
     # Check skyline flux
     if avgpeakflux_perread<100:  # DLN 08/22/2022, changed from 200->100
@@ -400,24 +401,24 @@ def check_domeflat(im,expinfo):
     #------------------
 
     # 1 - Less than 3 reads
-    if expinfo['nread'][0]<3 or expinfo['nread'][0] is None:
+    if expinfo['nread']<3 or expinfo['nread'] is None:
         mask |= 2**1
         return mask
     # 2 - Wrong gang state
     # gang state not working for LCO FPS commissioning
-    if expinfo['gangstate'][0] != '' and observatory != 'LCO':    
-        if expinfo['gangstate'][0]=='Podium':
+    if expinfo['gangstate'] != '' and observatory != 'LCO':    
+        if expinfo['gangstate']=='Podium':
             mask |= 2**2
     # 3 - Wrong shutter state
-    if expinfo['shutter'][0] != '' and observatory != 'LCO':
+    if expinfo['shutter'] != '' and observatory != 'LCO':
         # shutter must be open for domeflat exposures for apo25m
-        if expinfo['shutter'][0]=='Closed':
+        if expinfo['shutter']=='Closed':
             mask |= 2**3
     # 4 - Wrong flux
     medim = np.nanmedian(im[:,900:1100],axis=1)
     remedim = dln.rebin(medim,2048//8,tot=True) # rebin in spatial axis
     avgpeakflux = np.nanmean(remedim)
-    nread = expinfo['nread'][0]
+    nread = expinfo['nread']
     avgpeakflux_perread = avgpeakflux/nread
     # Check the flux
     if avgpeakflux_perread<500:
@@ -458,28 +459,28 @@ def check_quartzflat(im,expinfo):
     #------------------
 
     # 1 - Less than 3 reads
-    if expinfo['nread'][0]<3 or expinfo['nread'][0] is None:
+    if expinfo['nread']<3 or expinfo['nread'] is None:
         mask |= 2**1
         return mask
     # 2 - Wrong gang state
-    if expinfo['gangstate'][0] != '':
-        if expinfo['gangstate'][0]!='Podium':
+    if expinfo['gangstate'] != '':
+        if expinfo['gangstate']!='Podium':
             mask |= 2**2
     # 3 - Wrong APOGEE shutter state
-    if expinfo['shutter'][0] != '' and observatory != 'LCO':
+    if expinfo['shutter'] != '' and observatory != 'LCO':
         # shutter must be open for quartzflat exposures for apo25m
-        if expinfo['shutter'][0]=='Closed':
+        if expinfo['shutter']=='Closed':
             mask |= 2**3
     # cal shutter state
     if expinfo['calshutter'] != '':
         # shutter must be open for quartzflat exposures
-        if expinfo['calshutter'][0]==False:
+        if expinfo['calshutter']==False:
             mask |= 2**3            
     # 4 - Wrong flux
     medim = np.nanmedian(im[:,900:1100],axis=1)
     remedim = dln.rebin(medim,2048//8,tot=True) # rebin in spatial axis
     avgpeakflux = np.nanmean(remedim)
-    nread = expinfo['nread'][0]
+    nread = expinfo['nread']
     avgpeakflux_perread = avgpeakflux/nread
     # Check the flux
     if avgpeakflux_perread<500:
@@ -520,27 +521,27 @@ def check_arclamp(im,expinfo):
     #------------------
 
     # 1 - Less than 3 reads
-    if expinfo['nread'][0]<3 or expinfo['nread'][0] is None:
+    if expinfo['nread']<3 or expinfo['nread'] is None:
         mask |= 2**1
         return mask
     # 2 - Wrong gang state
-    if expinfo['gangstate'][0] != '':
-        if expinfo['gangstate'][0]!='Podium':
+    if expinfo['gangstate'] != '':
+        if expinfo['gangstate']!='Podium':
             mask |= 2**2
     # 3 - Wrong shutter state
-    if expinfo['shutter'][0] != '' and observatory != 'LCO':
+    if expinfo['shutter'] != '' and observatory != 'LCO':
         # shutter must be open for arclamp exposures
-        if expinfo['shutter'][0]=='Closed':
+        if expinfo['shutter']=='Closed':
             mask |= 2**3
     # cal shutter state
-    if expinfo['calshutter'][0] != '':
+    if expinfo['calshutter'] != '':
         # shutter must be open for arclamp exposures
-        if expinfo['calshutter'][0]==False:
+        if expinfo['calshutter']==False:
             mask |= 2**3            
     # 4 - Wrong flux
     # UNE
     #  bright line at X=1452
-    arctype = expinfo['arctype'][0]
+    arctype = expinfo['arctype']
     if arctype=='UNE':
         line = uneline
         sub = im[:,line[1]-100:line[1]+100]
@@ -561,7 +562,7 @@ def check_arclamp(im,expinfo):
     resmsub = dln.rebin(smsub,(2048//8,200),tot=True) # rebin in spatial axis
     peakflux = np.nanmax(resmsub,axis=1)  # peak flux feature in spectral dim.
     avgpeakflux = np.nanmean(peakflux)
-    nread = expinfo['nread'][0]
+    nread = expinfo['nread']
     avgpeakflux_perread = avgpeakflux/nread
     # Check the line flux
     if avgpeakflux_perread<thresh:
@@ -602,22 +603,22 @@ def check_fpi(im,expinfo):
     #------------------
 
     # 1 - Less than 3 reads
-    if expinfo['nread'][0]<3 or expinfo['nread'][0] is None:
+    if expinfo['nread']<3 or expinfo['nread'] is None:
         mask |= 2**1
         return mask
     # 2 - Wrong gang state
-    if expinfo['gangstate'][0] != '':
-        if expinfo['gangstate'][0]!='Podium':
+    if expinfo['gangstate'] != '':
+        if expinfo['gangstate']!='Podium':
             mask |= 2**2
     # 3 - Wrong shutter state
-    if expinfo['shutter'][0] != '' and observatory != 'LCO':
+    if expinfo['shutter'] != '' and observatory != 'LCO':
         # shutter must be open for FPI exposures for apo25m
-        if expinfo['shutter'][0]=='Closed':
+        if expinfo['shutter']=='Closed':
             mask |= 2**3
     # cal shutter state
-    if expinfo['calshutter'][0] != '':
+    if expinfo['calshutter'] != '':
         # shutter must be open for fpi exposures
-        if expinfo['calshutter'][0]==False:
+        if expinfo['calshutter']==False:
             mask |= 2**3            
     # 4 - Wrong flux
     sub = im[:,900:1100]
@@ -625,7 +626,7 @@ def check_fpi(im,expinfo):
     resmsub = dln.rebin(smsub,(2048//8,200),tot=True) # rebin in spatial axis
     peakflux = np.nanmax(resmsub,axis=1)  # peak flux feature in spectral dim.
     avgpeakflux = np.nanmean(peakflux)
-    nread = expinfo['nread'][0]
+    nread = expinfo['nread']
     avgpeakflux_perread = avgpeakflux/nread
     # Check the flux
     if avgpeakflux_perread<70:
@@ -680,7 +681,7 @@ def check_internalflat(im,expinfo):
             mask |= 2**3
     # 4 - Wrong flux
     med = np.nanmedian(im)
-    avgpeakflux_perread = med/expinfo['nread'][0]
+    avgpeakflux_perread = med/expinfo['nread']
     # Check the flux
     if avgpeakflux_perread<300:
         mask |= 2**4
@@ -739,7 +740,7 @@ def check_skyflat(im,expinfo):
     resmsub = dln.rebin(smsub,(2048//8,200),tot=True) # rebin in spatial axis
     peakflux = np.nanmax(resmsub,axis=1)  # peak flux feature in spectral dim.
     avgpeakflux = np.nanmean(peakflux)
-    avgpeakflux_perread = avgpeakflux/expinfo['nread'][0]
+    avgpeakflux_perread = avgpeakflux/expinfo['nread']
     # Check skyline flux
     if avgpeakflux_perread<200:
         mask |= 2**4
@@ -786,12 +787,12 @@ def check(nums,verbose=True,logger=None,display=None):
     if logger is None:
         logger = dln.basiclogger()
 
-    dt = np.dtype([('num',int),('field',(np.str,40)),('design',(np.str,40)),('config',(np.str,40)),
-                   ('exptype',(np.str,50)),('dithpix',float),('nread',int),
+    dt = np.dtype([('num',int),('field',(np.dtype('a40'))),('design',(np.dtype('a40'))),('config',(np.dtype('a40'))),
+                   ('exptype',(np.dtype('a50'))),('dithpix',float),('nread',int),
                    ('avgflux',float),('relflux',float),('mask',int),('okay',bool),
                    ('dx',float),('dy',float),('sigx',float),('sigy',float),('fpi1',float),('fpi2',float)])
     out = np.zeros(nexp,dtype=dt)
-    dt = np.dtype([('num',int), ('exptype',(np.str,50)),('nread',int), 
+    dt = np.dtype([('num',int), ('exptype',(np.dtype('a50'))),('nread',int),
                    ('mtp1',float),('mtp2',float),('mtp3',float),('mtp4',float),('mtp5',float),
                    ('mtp6',float),('mtp7',float),('mtp8',float),('mtp9',float),('mtp10',float)])
     outmtp = np.zeros(nexp,dtype=dt)
@@ -804,19 +805,19 @@ def check(nums,verbose=True,logger=None,display=None):
       try :
         num = nums[i]
         expinfo = getinfo(num)
-        if expinfo['nraw'][0]==0:
+        if expinfo['nraw']==0:
             logger.info('exposure '+str(num)+' not found')
             continue
         out['num'][i] = num
-        out['field'][i] = expinfo['fieldid'][0]
-        out['design'][i] = expinfo['designid'][0]
-        out['config'][i] = expinfo['configid'][0]
+        out['field'][i] = expinfo['fieldid']
+        out['design'][i] = expinfo['designid']
+        out['config'][i] = expinfo['configid']
         if expinfo['exptype'] == 'ARCLAMP' :
-            out['exptype'][i] = expinfo['exptype'][0]+'-'+expinfo['arctype'][0]
+            out['exptype'][i] = expinfo['exptype']+'-'+expinfo['arctype']
         else :
-            out['exptype'][i] = expinfo['exptype'][0]
-        out['dithpix'][i] = float(expinfo['dithpix'][0])
-        out['nread'][i] = expinfo['nread'][0]
+            out['exptype'][i] = expinfo['exptype']
+        out['dithpix'][i] = float(expinfo['dithpix'])
+        out['nread'][i] = expinfo['nread']
         avgflux,mask = None,None
         # Exposure types
         xcoeff = [np.nan,np.nan,np.nan,np.nan]
@@ -827,7 +828,8 @@ def check(nums,verbose=True,logger=None,display=None):
         if display is not None :
             display.tv(im)
             pdb.set_trace()
-        exptype = expinfo['exptype'][0].lower()
+        exptype = expinfo['exptype'].lower()
+        arctype = expinfo.get('arctype', 'None')
         if exptype=='dark':
             avgflux,mask = check_dark(im,expinfo)
             relflux=avgflux/darkref
@@ -839,8 +841,8 @@ def check(nums,verbose=True,logger=None,display=None):
             xcoeff = [np.nan,np.nan,np.nan,np.nan]
             relflux=ycoeff[0]
             outmtp['num'][i] = num
-            outmtp['exptype'][i] = expinfo['exptype'][0]
-            outmtp['nread'][i] = expinfo['nread'][0]
+            outmtp['exptype'][i] = expinfo['exptype']
+            outmtp['nread'][i] = expinfo['nread']
             mtpflux = getmtpflux(num)
             for imtp in range(10) :
               outmtp['mtp{:d}'.format(imtp+1)][i] = mtpflux[imtp]/outmtp['nread'][i]/domeline[2]*100
@@ -849,12 +851,12 @@ def check(nums,verbose=True,logger=None,display=None):
             xcoeff = [np.nan,np.nan,np.nan,np.nan]
             relflux=ycoeff[0]
             outmtp['num'][i] = num
-            outmtp['exptype'][i] = expinfo['exptype'][0]
-            outmtp['nread'][i] = expinfo['nread'][0]
+            outmtp['exptype'][i] = expinfo['exptype']
+            outmtp['nread'][i] = expinfo['nread']
             mtpflux = getmtpflux(num)
             for imtp in range(10) :
               outmtp['mtp{:d}'.format(imtp+1)][i] = mtpflux[imtp]/outmtp['nread'][i]/quartzline[2]*100
-        elif exptype=='arclamp':
+        elif exptype=='arclamp' and arctype != 'None':
             avgflux,mask,(xcoeff,ycoeff) = check_arclamp(im,expinfo)
             relflux=xcoeff[0]
         elif exptype=='fpi':

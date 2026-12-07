@@ -2,8 +2,6 @@
 
 """APCHECK.PY - Check APOGEE nightly output files """
 
-from __future__ import print_function
-
 __authors__ = 'Jon Holtzman, David Nidever <dnidever@montana.edu>'
 #__version__ = '20180922'  # yyyymmdd
 
@@ -85,6 +83,7 @@ def readlines(filename,comment=None):
 
 def writelines(filename,lines):
     """ Write lines to a file."""
+    lines = [l.decode() for l in lines]
     out = [o+'\n' if o.endswith('\n')==False else o for o in lines]  # must end in newline
     f = open(filename,'w')
     f.writelines(out)
@@ -164,8 +163,8 @@ def mkmjd5sum(mjd,outdir):
     origdir = os.path.abspath('.')
     os.chdir(outdir)
     out = subprocess.check_output('md5sum *',shell=True)
-    out = out.split('\n')
-    if out[-1]=='':   # trim extra space
+    out = out.split(b'\n')
+    if out[-1]==b'':   # trim extra space
         out = out[0:-1]
     print('checksum to '+outfile)
     writelines(outfile,out)
@@ -329,7 +328,7 @@ def apcheck(mjd=None,today=False,clobber=False,nomd5=False,doall=False,copyplug=
             files = files.split('\n')
         nfiles = len(files)
 
-        platenames = np.zeros(nfiles,(np.str,100))
+        platenames = np.zeros(nfiles,(np.str_,100))
         fmiss1 = open(rawdir+'missingbundled','w')
         fmiss2 = open(outdir+str(mjd)+'.missingbundled','w')
         chips = ['a','b','c']
@@ -374,7 +373,7 @@ def apcheck(mjd=None,today=False,clobber=False,nomd5=False,doall=False,copyplug=
         fmiss2.close()
 
         dfdata = subprocess.check_output(['df','/data-ics','/data'],shell=False)
-        dfdata = dfdata.split('\n')
+        dfdata = dfdata.split(b'\n')
         writelines(rawdir+'df',dfdata)
 
         # With copyplug, copy over the plates used on this night

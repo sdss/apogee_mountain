@@ -1,5 +1,7 @@
-
-from __future__ import print_function
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+#
+# updated 10/07/2022 John Donor
 
 __authors__ = 'David Nidever <dnidever@montana.edu>'
 __version__ = '20210608'  # yyyymmdd
@@ -7,101 +9,49 @@ __version__ = '20210608'  # yyyymmdd
 
 import os
 import traceback
-import threading
+import numpy as np
+# import threading
 from astropy.io import fits
 from . import apquick,thumbnail,makeEddieFiles,qlhtml
 from . import config,check  # import the loaded config
 
-from peewee import (Model, PostgresqlDatabase, FloatField,
-                    IntegerField, TextField, AutoField)
-from playhouse.postgres_ext import ArrayField
+from sdssdb.peewee.sdss5db.opsdb import Quicklook, Quickred, CameraFrame
 
 observatory = os.getenv('OBSERVATORY')
 if observatory=='APO':
-    #database = PostgresqlDatabase('sdss5db', user='sdss', host='10.25.1.130')
     prefix = 'ap'
 else:
-    #database = PostgresqlDatabase('sdss5db', user='sdss', host='10.8.68.27')
     prefix = 'as'
-
-database = PostgresqlDatabase('sdss5db', user='sdss', host='sdss5-db')
-#database = PostgresqlDatabase('sdss5db', user='sdss', host='10.25.1.130')
-database.connect()
-
-class Quicklook(Model):
-
-    pk = AutoField()
-    exposure_pk = IntegerField()
-    snr_standard = FloatField()
-    logsnr_hmag_coef = ArrayField(field_class=FloatField)
-    readnum = IntegerField()
-    exptype = TextField()
-    hmag_standard = FloatField()
-    snr_standard_scale = FloatField()
-    snr_predict = FloatField()
-    logsnr_hmag_coef_all = ArrayField(field_class=FloatField)
-    zeropt = FloatField()
-
-    class Meta:
-        database = database
-        # schema = 'opsdb'
-        observatory = os.getenv("OBSERVATORY")
-        if observatory == "APO":
-            schema = 'opsdb_apo'
-        else:
-            schema = 'opsdb_lco'
-        table_name = 'quicklook'
-
-
-class Quickred(Model):
-
-    pk = AutoField()
-    exposure_pk = IntegerField()
-    snr_standard = FloatField()
-    logsnr_hmag_coef = ArrayField(field_class=FloatField)
-    dither_pixpos = FloatField()
-    dither_named = TextField()
-    snr_source = TextField()
-    hmag_standard = FloatField()
-    snr_standard_scale = FloatField()
-    #snr_predict = FloatField()
-    logsnr_hmag_coef_all = ArrayField(field_class=FloatField)
-    zeropt = FloatField()
-    
-    class Meta:
-        database = database
-        # schema = 'opsdb'
-        observatory = os.getenv("OBSERVATORY")
-        if observatory == "APO":
-            schema = 'opsdb_apo'
-        else:
-            schema = 'opsdb_lco'
-        table_name = 'quickred'
-
-class CameraFrame(Model):
-
-    pk = AutoField()
-    exposure_pk = IntegerField()
-    camera_pk = IntegerField()
-    ql_sn2 = FloatField()
-    sn2 = FloatField()
-    comment = TextField()
-    
-    class Meta:
-        database = database
-        # schema = 'opsdb'
-        observatory = os.getenv("OBSERVATORY")
-        if observatory == "APO":
-            schema = 'opsdb_apo'
-        else:
-            schema = 'opsdb_lco'
-        table_name = 'camera_frame'
 
 
 def getmjd(frame):
     """ Get chracter MJD from frame number """
     num = (int(frame) - int(frame) % 10000 ) / 10000
     return int(num)+55562
+
+
+def physdbvalues(coefstr,model):
+    """ Values from the physical S/N vs. H fit (and the config H range) for the
+        database columns that the installed sdssdb model actually has.  Older
+        sdssdb versions (without these columns) get an empty dictionary, so
+        the rest of the write is unaffected."""
+    def tofloat(x):
+        return None if x is None or not np.isfinite(x) else float(x)
+    cols = coefstr.colnames
+    if 'snr_fid_phys' not in cols:
+        return {}
+    params = np.atleast_1d(coefstr['snrhmag_params'][0])
+    coef = np.atleast_1d(coefstr['logsnr_hmag_coef_phys'][0])
+    vals = {'snr_standard_phys': tofloat(coefstr['snr_fid_phys'][0]),
+            'snr_predict_phys': tofloat(coefstr['snr_predict_phys'][0]),
+            'logsnr_hmag_coef_phys': None if not np.all(np.isfinite(coef)) else [float(c) for c in coef],
+            'snrhmag_logs0': tofloat(params[0]) if len(params)>0 else None,
+            'snrhmag_ht': tofloat(params[1]) if len(params)>1 else None,
+            'snrhmag_status': str(coefstr['snrhmag_status'][0]),
+            'hmag_min': tofloat(coefstr['hmag_min'][0]) if 'hmag_min' in cols else None,
+            'hmag_max': tofloat(coefstr['hmag_max'][0]) if 'hmag_max' in cols else None}
+    fields = model._meta.fields
+    return {k:v for k,v in vals.items() if k in fields}
 
 
 def writedb(cat,coefstr,exposure_pk,tablename,dither_named='?'):
@@ -119,7 +69,8 @@ def writedb(cat,coefstr,exposure_pk,tablename,dither_named='?'):
                              snr_standard_scale=coefstr['snr_fid_scale'][0],
                              snr_predict=coefstr['snr_predict'][0],
                              logsnr_hmag_coef_all=coefstr['logsnr_hmag_coef_all'][0],
-                             zeropt=coefstr['zeronorm'][0])
+                             zeropt=coefstr['zeronorm'][0],
+                             **physdbvalues(coefstr,Quicklook))
         except:
             print('write quicklook exception')
             traceback.print_exc()
@@ -127,28 +78,35 @@ def writedb(cat,coefstr,exposure_pk,tablename,dither_named='?'):
     elif tablename == 'quickred':
         try:
             # pk | exposure_pk | snr_standard | logsnr_hmag_coef | dither_pixpos | snr_source | hmag_standard | snr_standard_scale | logsnr_hmag_coef_all | zeropt
-            Quickred.create(snr_standard=coefstr['snr_fid'][0],
-                            logsnr_hmag_coef=coefstr['logsnr_hmag_coef'][0],
-                            exposure_pk=exposure_pk,
-                            readnum=coefstr['read'][0],
-                            exptype=coefstr['exptype'][0],
-                            dither_pixpos=coefstr['ditherpos'][0],
-                            dither_named=dither_named,
-                            snr_source='quicklook',
-                            hmag_standard=coefstr['hmag_fid'][0],
-                            snr_standard_scale=coefstr['snr_fid_scale'][0],
-                            logsnr_hmag_coef_all=coefstr['logsnr_hmag_coef_all'][0],
-                            zeropt=coefstr['zeronorm'][0])
+            qr, created = Quickred.get_or_create(exposure_pk=exposure_pk)
+            qr.snr_standard = coefstr['snr_fid'][0]
+            qr.logsnr_hmag_coef = coefstr['logsnr_hmag_coef'][0]
+            qr.dither_pixpos = coefstr['ditherpos'][0]
+            qr.dither_named = dither_named
+            qr.snr_source = 'quicklook'
+            qr.hmag_standard = coefstr['hmag_fid'][0]
+            qr.snr_standard_scale = coefstr['snr_fid_scale'][0]
+            qr.logsnr_hmag_coef_all = coefstr['logsnr_hmag_coef_all'][0]
+            qr.zeropt = coefstr['zeronorm'][0]
+            for k,v in physdbvalues(coefstr,Quickred).items():
+                setattr(qr,k,v)
+
+            if not created:
+                print(f'Updating quickred entry for exposure_pk={exposure_pk} w/ snr {coefstr["snr_fid_scale"][0]}')
+            qr.save()
 
             # Write S/N to camera_frame as well
             # pk | exposure_pk | camera_pk | ql_sn2 | sn2 | comment
             # camera_pk=3 is for APOGEE
             # sn2 is (S/N)**2
-            CameraFrame.create(exposure_pk=exposure_pk,
-                               camera_pk=3,
-                               ql_sn2=coefstr['snr_fid_scale'][0]**2,
-                               sn2=coefstr['snr_fid_scale'][0]**2,
-                               comment='apquick')
+            cf, created = CameraFrame.get_or_create(exposure_pk=exposure_pk, camera_pk=3)
+            # cf.camera_pk = 3
+            cf.ql_sn2 = coefstr['snr_fid_scale'][0]**2
+            cf.sn2 = coefstr['snr_fid_scale'][0]**2
+            cf.comment = 'apquick'
+            if not created:
+                print(f'Updating camera_frame entry for exposure_pk={exposure_pk} w/ snr {coefstr["snr_fid_scale"][0]}')
+            cf.save()
 
         except:
             print('write quickred exception')
@@ -224,7 +182,7 @@ def do_quicklook(args,plugfile):
                           numReadsCommanded, delta_snr2_standard, exptype,
                           namedDitherPos)
                 print(reply)
-                actor.bcast.inform(reply)
+                actor.write(message_code="i", message={'text': reply})
                 #reply_queue.put(('utrData',coefstr['framenum'][0],coefstr['read'][0],
                 #                 coefstr['hmag_fid'][0],coefstr['snr_fid'][0]))
                 return coefstr
@@ -241,7 +199,7 @@ def do_quicklook(args,plugfile):
         return None
 
 
-def do_quickred(args,plugfile,rawdir,dither_named):
+def do_quickred(args,plugfile,rawdir,dither_named, skip_webpage=False):
     """ Run APOGEE quicklook on completed exposure"""
     # run apquick.py
 
@@ -277,8 +235,8 @@ def do_quickred(args,plugfile,rawdir,dither_named):
             if exptype == 'OBJECT':
                 writedb(cat,coefstr,exposure_pk,'quickred',dither_named=dither_named)
 
-            # QA check 
-            chkinfo = check.check(framenum)[0]
+            # QA check
+            chkinfo, outmtp = check.check(framenum)
             # add this to the apq file header
             hdu = fits.open(outfile)
             hdu[0].header['avgflux'] = (chkinfo['avgflux'][0],'average flux per read')
@@ -323,14 +281,15 @@ def do_quickred(args,plugfile,rawdir,dither_named):
                       numReadsCommanded, delta_snr2_standard, exptype,
                       dither_named)
             print(reply)
-            actor.bcast.inform(reply)
+            actor.write(message_code="i", message={'text': reply})
 
             # Run script to make "Eddie" files
             makeEddieFiles.makeEddieFiles(expid=framenum,overwrite=True)
 
             # Make quickred plots/html page
             try:
-                qlhtml.qlhtml(mjd)
+                if not skip_webpage:
+                    qlhtml.qlhtml(mjd)
             except:
                 print('qlhtml exception')
                 traceback.print_exc()
@@ -345,64 +304,64 @@ def do_quickred(args,plugfile,rawdir,dither_named):
         return None
 
 
-def main(in_queue,reply_queue):
-    """Main loop for APOGEE Quicklook thread"""
+# def main(in_queue,reply_queue):
+#     """Main loop for APOGEE Quicklook thread"""
 
-    threadName = 'Quicklook'
+#     threadName = 'Quicklook'
 
-    # Get apRaw directory
-    if config['apogee_mountain'].get('raw_dir') is not None:
-        rawdir = config['apogee_mountain'].get('raw_dir')
-    else:
-        rawdir = '/data/apogee/raw/'
-    if rawdir.endswith('/') is False: rawdir+='/'
+#     # Get apRaw directory
+#     if config['apogee_mountain'].get('raw_dir') is not None:
+#         rawdir = config['apogee_mountain'].get('raw_dir')
+#     else:
+#         rawdir = '/data/apogee/raw/'
+#     if rawdir.endswith('/') is False: rawdir+='/'
 
-    plugfile = None
-    dither_named = '?'
+#     plugfile = None
+#     dither_named = '?'
 
-    while True:
-        try:
-            args = in_queue.get(block=True)
-            # Get the command
-            if type(args) is tuple:
-                msg = args[0]
-            else:
-                msg = args
-            msg = msg.upper()
+#     while True:
+#         try:
+#             args = in_queue.get(block=True)
+#             # Get the command
+#             if type(args) is tuple:
+#                 msg = args[0]
+#             else:
+#                 msg = args
+#             msg = msg.upper()
 
-            print('quicklookThread args: ',args)
-            #args = ('UTR',38110011,10)
+#             print('quicklookThread args: ',args)
+#             #args = ('UTR',38110011,10)
 
-            # Go through the command options
-            if msg == 'PING':
-                # Respond
-                reply_queue.put('PONG')
+#             # Go through the command options
+#             if msg == 'PING':
+#                 # Respond
+#                 reply_queue.put('PONG')
 
-            elif msg == 'EXIT':
-                print('Exiting thread %s' % threadName)
-                reply_queue.put('Exiting thread %s' % threadName)
-                return
+#             elif msg == 'EXIT':
+#                 print('Exiting thread %s' % threadName)
+#                 reply_queue.put('Exiting thread %s' % threadName)
+#                 return
 
-            elif msg == 'PLUGMAPINFO':
-                cmd, plate, fscan_mjd, fscan_id, plugfile = args 
+#             elif msg == 'PLUGMAPINFO':
+#                 cmd, plate, fscan_mjd, fscan_id, plugfile = args 
 
-            elif msg == 'CONFIGINFO':
-                cmd, config_id, plugfile = args 
+#             elif msg == 'CONFIGINFO':
+#                 cmd, config_id, plugfile = args 
 
-            elif msg == 'DITHERPOSITION':
-                cmd, ditherpix, dither_named = args
+#             elif msg == 'DITHERPOSITION':
+#                 cmd, ditherpix, dither_named = args
 
-            elif msg == 'UTR':
-                coefstr = do_quicklook(args,plugfile)
+#             elif msg == 'UTR':
+#                 coefstr = do_quicklook(args,plugfile)
 
-            elif msg == 'UTRDONE':
-                coefstr = do_quickred(args,plugfile,rawdir,dither_named)
+#             elif msg == 'UTRDONE':
+#                 coefstr = do_quickred(args,plugfile,rawdir,dither_named)
 
-            elif msg == 'STATUS':
-                reply_queue.put('%s is alive' % threadName)
+#             elif msg == 'STATUS':
+#                 reply_queue.put('%s is alive' % threadName)
 
-            else:
-                raise ValueError('Unknown message type %s' % msg)
-        except:
-            print('quicklookThread.main exception')
-            traceback.print_exc()
+#             else:
+#                 raise ValueError('Unknown message type %s' % msg)
+#         except:
+#             print('quicklookThread.main exception')
+#             traceback.print_exc()

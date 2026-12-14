@@ -324,7 +324,7 @@ def apcheck(mjd=None,today=False,clobber=False,nomd5=False,doall=False,copyplug=
             files = glob(rawdir+'*Raw-'+fil+'-001.fits')
         else:
             # capture output
-            files = subprocess.check_output(['find '+rawdir+' -name \*-001.fits -mmin +30'],shell=True)
+            files = str(subprocess.check_output(['find '+rawdir+' -name \*-001.fits -mmin +30'],shell=True))
             files = files.split('\n')
         nfiles = len(files)
 
